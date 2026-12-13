@@ -83,12 +83,16 @@ export function sampleWind(frame, lat, lon) {
   };
 }
 
+function nearestFrameIndex(frames, now = Date.now()) {
+  return frames.reduce((best, frame, index) =>
+    Math.abs(frame.time - now) < Math.abs(frames[best].time - now) ? index : best, 0);
+}
+
 export function createWindLayer(L, pane, forecast, onUpdate, level = "10m") {
   const WindLayer = L.Layer.extend({
     initialize() {
       this.forecast = forecast;
-      this.index = forecast.frames.reduce((selected, frame, index) =>
-        frame.time <= Date.now() ? index : selected, 0);
+      this.index = nearestFrameIndex(forecast.frames);
       this.opacity = 1;
       this.particles = [];
       this.followingLatest = true;
@@ -176,16 +180,17 @@ export function createWindLayer(L, pane, forecast, onUpdate, level = "10m") {
     scheduleNextFrame() {
       clearTimeout(this.nextFrameTimer);
       if (!this.followingLatest) return;
-      const next = this.forecast.frames.findIndex((frame) => frame.time > Date.now());
-      if (next < 0 || next === this.forecast.frames.length - 1) return;
+      const frames = this.forecast.frames;
+      const current = nearestFrameIndex(frames);
+      if (current >= frames.length - 1) return;
+      const switchAt = (frames[current].time + frames[current + 1].time) / 2;
       this.nextFrameTimer = setTimeout(() => {
         if (!this.map || !this.followingLatest) return;
-        this.index = this.forecast.frames.reduce((current, frame, index) =>
-          frame.time <= Date.now() ? index : current, 0);
+        this.index = nearestFrameIndex(this.forecast.frames);
         this.draw();
         onUpdate(this.warning);
         this.scheduleNextFrame();
-      }, Math.max(0, this.forecast.frames[next].time - Date.now()));
+      }, Math.max(0, switchAt - Date.now()) + 1);
     },
     async refresh() {
       if (this.controller) return;
@@ -205,7 +210,7 @@ export function createWindLayer(L, pane, forecast, onUpdate, level = "10m") {
         this.forecast = next;
         const selectedIndex = next.frames.findIndex((frame) => frame.time >= selected);
         this.index = this.followingLatest
-          ? next.frames.reduce((current, frame, index) => frame.time <= Date.now() ? index : current, 0)
+          ? nearestFrameIndex(next.frames)
           : selectedIndex < 0 ? next.frames.length - 1 : selectedIndex;
         this.scheduleExpiry();
         this.scheduleNextFrame();
