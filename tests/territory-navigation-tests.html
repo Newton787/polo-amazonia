@@ -33,7 +33,9 @@
   <button data-fire-satellite="ambos" aria-pressed="true" class="active"><span id="territory-total"></span><span id="territory-total-source"></span></button>
   <button data-fire-visualization="points" class="active" aria-pressed="true">Focos</button>
   <button data-fire-visualization="kernel" aria-pressed="false">Kernel</button>
-  <div id="fire-kernel-legend" hidden><div class="fire-kernel-ramp"></div></div><span id="fire-legend-title"></span>
+  <button data-fire-visualization="age" aria-pressed="false">Idade dos focos</button>
+  <div id="fire-kernel-legend" hidden><div class="fire-kernel-ramp"></div></div><div id="fire-point-legend"></div>
+  <div id="fire-age-visual-legend" hidden><ul class="fire-age-scale"></ul></div>
   <span id="map-place"></span><span id="map-description"></span>
   <section id="uc-sphere-section" hidden>
     <button data-uc-sphere="Municipal" aria-pressed="false"><span>UCs municipais</span><strong id="uc-sphere-municipal"></strong><small id="uc-sphere-municipal-note"></small></button>
@@ -48,10 +50,10 @@
   <section id="thermal-trend-section" hidden><button id="thermal-trend-back">Voltar</button><p id="thermal-trend-status"></p><div id="thermal-trend-content" hidden><div class="trend-visual" style="width: 320px"><canvas id="thermal-trend-chart"></canvas><div class="thermal-trend-dates"><span id="thermal-trend-start-date"></span><span id="thermal-trend-end-date"></span></div></div><p id="thermal-chart-error" hidden></p><div id="thermal-trend-values"></div></div></section>
   <p id="thermal-status"></p><span id="thermal-total"></span><span id="thermal-grouped"></span><span id="thermal-updated"></span>
   <script type="module">
-    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=58";
-    import { fireAgeBand, FIRE_AGE_BANDS } from "../assets/js/fire-age.js?v=2";
+    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=65";
+    import { fireAgeBand, fireDisplayAgeBand, FIRE_AGE_BANDS, FIRE_DISPLAY_AGE_BANDS } from "../assets/js/fire-age.js?v=4";
     import { calcularVariacao24h, calcularVariacaoJanela, calcularSerieMediaMovel } from "../assets/js/fire-trend.js?v=14";
-    import { initThermalAnomaly, thermalInactiveOpacity, thermalSeries } from "../assets/js/thermal-anomaly.js?v=27";
+    import { initThermalAnomaly, thermalInactiveOpacity, thermalSeries } from "../assets/js/thermal-anomaly.js?v=33";
     import { thermalCountSeries, thermalCountAnalysis } from "../assets/js/thermal-count-trend.js?v=6";
     import { formatDateTime, setTimeZone, wallTimeToInstant } from "../assets/js/time-zone.js";
     setTimeZone("UTC");
@@ -219,6 +221,7 @@
     const fitted = [];
     const panes = {};
     let pointsVisible = false;
+    let mapZoom = 3;
     let popupContent;
     const map = {
       createPane(name) { const pane = document.createElement("div"); panes[name] = pane; return pane; },
@@ -228,7 +231,7 @@
       containerPointToLayerPoint: () => [0, 0],
       getBounds: () => ({ pad() { return this; }, contains: () => pointsVisible,
         getSouth: () => -1, getNorth: () => 1, getWest: () => -1, getEast: () => 1 }),
-      getZoom: () => 3, fitBounds(bounds) { fitted.push(bounds); },
+      getZoom: () => mapZoom, fitBounds(bounds) { fitted.push(bounds); },
       closePopup() {},
       latLngToContainerPoint: () => ({ x: 0, y: 0, distanceTo: () => 0 }),
       hasLayer: (layer) => layers.has(layer),
@@ -352,6 +355,16 @@
       let outOfRange = false;
       try { fireAgeBand(end - 90 * 86400000, end); } catch (error) { outOfRange = error instanceof RangeError; }
       assert(outOfRange, "Focos com 90 dias completos devem ficar fora das faixas.");
+      FIRE_DISPLAY_AGE_BANDS.forEach((band, index) => {
+        const lower = index ? FIRE_DISPLAY_AGE_BANDS[index - 1].maxHours * 3600000 : 0;
+        const upper = band.maxHours * 3600000;
+        assert(fireDisplayAgeBand(end - lower, end) === band && fireDisplayAgeBand(end - upper + 1, end) === band,
+          `Limites incorretos para o aro ${band.symbol}.`);
+        if (index + 1 < FIRE_DISPLAY_AGE_BANDS.length) {
+          assert(fireDisplayAgeBand(end - upper, end) === FIRE_DISPLAY_AGE_BANDS[index + 1],
+            `O limite superior do aro ${band.symbol} deve pertencer à faixa seguinte.`);
+        }
+      });
       setTimeZone("America/Manaus");
       assert(formatDateTime("2026-01-08T00:20:00Z").includes("07/01/2026, 20:20") &&
         wallTimeToInstant("2026-01-08", 10, "America/Manaus") === Date.parse("2026-01-08T14:00:00Z"),
@@ -613,6 +626,7 @@
       await waitForDraw();
       assert(kernelButton.getAttribute("aria-pressed") === "true" && pointsButton.getAttribute("aria-pressed") === "false" &&
         !document.getElementById("fire-kernel-legend").hidden && document.querySelector(".fire-kernel-ramp").style.background.includes("linear-gradient") &&
+        document.getElementById("fire-point-legend").hidden && document.getElementById("fire-age-visual-legend").hidden &&
         fireCanvas.getContext("2d").getImageData(0, 0, 1, 1).data[3] > 0 &&
         total() === "4", "Kernel deve exibir a densidade sem alterar as contagens.");
       controller.setVisibleBands([]);
@@ -620,9 +634,71 @@
       assert(fireCanvas.getContext("2d").getImageData(0, 0, 1, 1).data[3] === 0,
         "O kernel deve respeitar as faixas ocultas.");
       controller.setVisibleBands(["6h", "12h", "24h", "3d", "7d", "15d", "30d", "90d"]);
+      const ageButton = document.querySelector('[data-fire-visualization="age"]');
+      const ageLegend = document.getElementById("fire-age-visual-legend");
+      const ctx = fireCanvas.getContext("2d");
+      const originalArc = ctx.arc, originalFillText = ctx.fillText;
+      const arcs = [], labels = [];
+      document.querySelector('[data-fire-window="6h"]').click();
+      ctx.arc = function (...args) { arcs.push(args[2]); return originalArc.apply(this, args); };
+      ctx.fillText = function (...args) { labels.push(args[0]); return originalFillText.apply(this, args); };
+      pointsVisible = true;
+      mapZoom = 17;
+      ageButton.click();
+      await waitForDraw();
+      const radius = 0.00125 * 256 * 2 ** 17 / 360;
+      assert([...document.querySelectorAll("[data-fire-window]")].map((button) => button.getAttribute("aria-pressed")).join(",") ===
+        "true,true,true,true,true,false,false,false" && requestedWindows.at(-1) === "7d",
+      "Entrar em idade deve ativar as faixas até 7d e carregar a janela correspondente.");
+      assert(ageButton.getAttribute("aria-pressed") === "true" && !ageLegend.hidden &&
+        document.getElementById("fire-point-legend").hidden && document.getElementById("fire-kernel-legend").hidden &&
+        ageLegend.querySelectorAll("li").length === 10 && total() === "4" &&
+        arcs.length === 4 && arcs.every((value) => Math.abs(value - radius) < 1e-9) &&
+        ["6h", "12h", "1d", "2d"].every((label) => labels.includes(label)),
+      "A idade deve mostrar aros em unidades do mapa, rótulos e legenda sem alterar as contagens.");
+      const ageLegendItems = [...ageLegend.querySelectorAll("li")];
+      assert(ageLegendItems.map((item) => item.textContent).join("|") ===
+        "- 6 horas|12 horas|24 horas|2 dias|3 dias|4 dias|5 dias|6 dias|7 dias|+ 7 dias" &&
+        ageLegendItems.every((item, index) => item.getAttribute("aria-label") === FIRE_DISPLAY_AGE_BANDS[index].label),
+      "A legenda deve mostrar os textos solicitados e manter as faixas acessíveis.");
+      arcs.length = 0;
+      labels.length = 0;
+      mapZoom = 18;
+      controller.setVisibleBands(["6h"]);
+      await waitForDraw();
+      assert(arcs.length === 1 && Math.abs(arcs[0] - radius * 2) < 1e-9 &&
+        labels.join() === "6h" && total() === "4",
+      "Os aros devem dobrar com o zoom e respeitar os filtros de visibilidade existentes.");
+      arcs.length = 0;
+      labels.length = 0;
+      mapZoom = 3;
+      controller.setVisibleBands(["6h"]);
+      await waitForDraw();
+      assert(arcs.length === 1 && labels.length === 0,
+        "O rótulo não deve ser desenhado quando não cabe no aro.");
+      ctx.arc = originalArc;
+      ctx.fillText = originalFillText;
+      document.querySelector('[data-fire-window="15d"]').click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      document.querySelector('[data-fire-window="6h"]').click();
+      ageButton.click();
+      assert(document.querySelector('[data-fire-window="6h"]').getAttribute("aria-pressed") === "false",
+        "Clicar novamente no modo ativo não deve desfazer o ajuste manual.");
+      pointsButton.click();
+      ageButton.click();
+      assert(document.querySelector('[data-fire-window="6h"]').getAttribute("aria-pressed") === "true" &&
+        document.querySelector('[data-fire-window="15d"]').getAttribute("aria-pressed") === "true",
+      "Ao reentrar, as faixas até 7d são ativadas sem desmarcar períodos mais antigos.");
+      document.querySelector('[data-fire-window="15d"]').click();
+      document.querySelector('[data-fire-window="7d"]').click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      pointsVisible = false;
+      mapZoom = 3;
+      controller.setVisibleBands(["6h", "12h", "24h", "3d", "7d", "15d", "30d", "90d"]);
       pointsButton.click();
       assert(pointsButton.getAttribute("aria-pressed") === "true" && kernelButton.getAttribute("aria-pressed") === "false" &&
-        document.getElementById("fire-kernel-legend").hidden, "A volta aos pontos deve ocultar a legenda do kernel.");
+        document.getElementById("fire-kernel-legend").hidden && ageLegend.hidden &&
+        !document.getElementById("fire-point-legend").hidden, "A volta aos pontos deve mostrar apenas sua legenda.");
       const stateLayer = [...layers].find((layer) => layer.getLayers && layer.getLayers().some((child) => child.feature.properties.abbrev_state === "MT"));
       const state = (id) => stateLayer.getLayers().find((child) => child.feature.properties.abbrev_state === id);
       const pointer = (layer, type, x = 10) => layer.getElement().dispatchEvent(new PointerEvent(type, {
@@ -834,8 +910,8 @@
       check("Manaus — AM (11)");
       clickText(menu, "Aplicar seleção");
       assert(document.getElementById("map-place").textContent === "Manaus - AM" &&
-        document.getElementById("map-description").textContent === "Distribuição experimental · região inteira" &&
-        document.getElementById("mobile-map-description").textContent === "Distribuição experimental · região inteira",
+        document.getElementById("map-description").textContent === "Anomalia local · comparação histórica" &&
+        document.getElementById("mobile-map-description").textContent === "Anomalia local · comparação histórica",
       "Município deve incluir UF também na anomalia, preservando a descrição da análise.");
       clickText(path, "Amazônia Legal");
       categorySearch("Municípios");
@@ -1318,7 +1394,7 @@
       const feature = {
         type: "Feature", geometry: { type: "Point", coordinates: [0, 0] },
         properties: { satellite: "GOES-19", cluster_id: 1, cluster_count: 1, active: true,
-          acq_datetime_utc: "2026-01-08T00:20:00Z", municipality: "Melgaço", state: "PA",
+          acq_datetime_utc: "2026-01-08T00:20:00Z", municipality: "Melgaço", state: "PA", frp: 44.2,
           interval_frp: [{ interval_utc: "2026-01-08T00:20:00Z", frp_mean: 10, frp_count: 1, detection_count: 1 }],
           areas: { estados: ["PA"], municipios: ["1"], ucs: [], tis: [] } },
       };
@@ -1326,22 +1402,34 @@
         type: "FeatureCollection", features: [feature],
         metadata: { source: "NOAA GOES-19 ABI-L2-FDCF", generated_utc: "2026-01-08T00:30:00Z", latest_detection_utc: "2026-01-08T00:20:00Z", latest_scan_utc: "2026-01-08T00:20:00Z", window_end_utc: "2026-01-08T00:29:59.999999Z", window_minutes: 4320, missing_scans: 2 },
       }) });
-      let markerEvents, markerOptions, markerCount = 0;
+      let markerEvents, markerOptions, markerPopup, markerCount = 0;
       let selectionChanged;
       let matches = true;
       let popupClosed = false;
+      let zoomTarget;
       const thermalMap = { createPane: () => document.createElement("div"), hasLayer: () => true,
-        removeLayer() {}, closePopup() { popupClosed = true; markerEvents.popupclose(); } };
+        removeLayer() {}, flyTo(position, zoom) { zoomTarget = [position, zoom]; },
+        closePopup() { popupClosed = true; markerEvents.popupclose(); } };
       const thermalLayer = { addTo() { return this; }, clearLayers() { markerCount = 0; } };
       const thermalL = { layerGroup: () => thermalLayer, circleMarker: (position, options) => {
         markerOptions = options;
         markerCount++;
         markerEvents = {};
-        return { bindPopup() { return this; }, on(name, callback) { markerEvents[name] = callback; return this; }, addTo() { return this; } };
+        return { bindPopup(content) { markerPopup = content; return this; }, on(name, callback) { markerEvents[name] = callback; return this; }, addTo() { return this; } };
       } };
       const thermalTerritory = { matchesSelection: () => matches, onSelectionChange(callback) { selectionChanged = callback; },
         setThermalFeatures() { selectionChanged(); } };
-      const thermal = initThermalAnomaly(thermalMap, thermalL, thermalTerritory);
+      let imageVisible = false;
+      let imageListener;
+      const imageControl = {
+        onFireTempChange(listener) { imageListener = listener; listener(imageVisible); return () => { imageListener = null; }; },
+        async toggleFireTemp() {
+          imageVisible = !imageVisible;
+          imageListener?.(imageVisible);
+          return imageVisible ? Date.parse(feature.properties.acq_datetime_utc) : null;
+        },
+      };
+      const thermal = initThermalAnomaly(thermalMap, thermalL, thermalTerritory, imageControl);
       thermal.setVisible(true);
       await new Promise((resolve) => setTimeout(resolve, 0));
       assert(document.getElementById("thermal-status").textContent.includes("2 varreduras ausentes"),
@@ -1360,6 +1448,41 @@
         !territorySection.hidden && !countSection.hidden && trendSection.hidden,
         "Sem seleção, devem aparecer as estatísticas territoriais e agregadas.");
       markerEvents.popupopen();
+      assert(markerPopup.querySelector(".thermal-popup-location").textContent === "Melgaço - PA" &&
+        markerPopup.querySelector(".thermal-popup-coordinates").textContent.includes("0.0000, 0.0000") &&
+        markerPopup.querySelector(".thermal-popup-telemetry").textContent.includes("44,2 MW · 1 / 12 coletas (8%)") &&
+        markerPopup.querySelector(".thermal-popup-telemetry").textContent.includes("histórico incompleto") &&
+        markerPopup.querySelector(".thermal-popup-image").textContent.includes("Ativar Imagem GOES-19 (00:20)"),
+      "O popup deve apresentar dados reais e avisar sobre histórico incompleto.");
+      const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+      let copied;
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value) => { copied = value; } } });
+      markerPopup.querySelector(".thermal-popup-copy").click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert(copied === "0.0000, 0.0000" && markerPopup.textContent.includes("Copiado"),
+        "Copiar coordenadas deve fornecer confirmação.");
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("Permissão negada"); } } });
+      markerPopup.querySelector(".thermal-popup-copy").click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert(markerPopup.textContent.includes("Não foi possível copiar: Permissão negada"),
+        "A falha de cópia deve ser informada no popup.");
+      if (originalClipboard) Object.defineProperty(navigator, "clipboard", originalClipboard);
+      else delete navigator.clipboard;
+      markerPopup.querySelector(".thermal-popup-zoom").click();
+      assert(zoomTarget[0].join(",") === "0,0" && zoomTarget[1] === 12,
+        "O zoom deve centrar no ponto sem fechar o popup.");
+      markerPopup.querySelector(".thermal-popup-image").click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert(markerPopup.querySelector(".thermal-popup-image").textContent.includes("Ocultar") &&
+        markerPopup.querySelector(".thermal-popup-note").textContent.includes("Quadro selecionado"),
+      "Ativar a imagem deve atualizar o botão e informar o quadro selecionado.");
+      imageListener(true, Date.parse(feature.properties.acq_datetime_utc) - 600000);
+      assert(markerPopup.querySelector(".thermal-popup-note").textContent.includes("Sincroniza timeline"),
+        "Mover a timeline não deve manter uma indicação de quadro desatualizada.");
+      markerPopup.querySelector(".thermal-popup-image").click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert(markerPopup.querySelector(".thermal-popup-image").textContent.includes("Ativar"),
+        "Ocultar a imagem deve restaurar a ação de ativação.");
       assert(territorySection.hidden && countSection.hidden && !trendSection.hidden &&
         document.querySelectorAll("#thermal-trend-values tbody tr").length === 12,
       "Selecionar uma anomalia deve substituir as estatísticas pela evolução do agrupamento.");
@@ -1418,6 +1541,7 @@
       assert(!territorySection.hidden && !countSection.hidden && trendSection.hidden,
         "Sair do modo térmico deve restaurar a seção territorial compartilhada.");
       feature.properties.active = false;
+      feature.properties.frp = null;
       window.fetch = async () => ({ ok: true, json: async () => ({
         type: "FeatureCollection", features: [feature],
         metadata: { source: "NOAA GOES-19 ABI-L2-FDCF", generated_utc: "2026-01-08T01:30:00Z",
@@ -1429,6 +1553,8 @@
       assert(!document.getElementById("thermal-status").classList.contains("error") &&
         document.getElementById("thermal-total").textContent === "0",
       "Uma varredura posterior sem detecção deve manter a anomalia inativa.");
+      assert(markerPopup.querySelector(".thermal-popup-telemetry").textContent.includes("FRP: N/D"),
+        "FRP indisponível não deve ser apresentado como zero.");
       thermal.setVisible(false);
       window.fetch = async () => ({ ok: true, json: async () => ({
         type: "FeatureCollection", features: [feature],
@@ -1439,6 +1565,13 @@
       assert(document.getElementById("thermal-status").classList.contains("error"),
         "Dados antigos do INPE não podem ser identificados como NOAA.");
       thermal.setVisible(false);
+      assert(controller.selectTerritory("estados", "AM") &&
+        controller.getTerritorySelection().kind === "estados" &&
+        controller.getTerritorySelection().ids.join(",") === "AM",
+      "A interface de anomalias deve poder selecionar um estado e ler o recorte ativo.");
+      assert(controller.selectTerritory("amazonia") &&
+        controller.getTerritorySelection().kind === "amazonia",
+      "A interface de anomalias deve poder retornar à Amazônia Legal.");
       document.getElementById("result").textContent = "PASS";
     } catch (error) {
       document.getElementById("result").textContent = `FAIL: ${error.message}`;

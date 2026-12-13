@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>POLO anomaly panel tests</title></head>
+<body>
+  <p id="result" role="status">RUNNING</p>
+  <iframe id="app" title="Aplicação de teste"></iframe>
+  <script>
+    const result = document.getElementById("result");
+    const frame = document.getElementById("app");
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const waitFor = async (condition) => {
+      for (let i = 0; i < 200; i++) {
+        if (condition()) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error("Tempo esgotado aguardando o painel.");
+    };
+
+    frame.addEventListener("load", async () => {
+      const win = frame.contentWindow;
+      const doc = frame.contentDocument;
+      const originalFetch = win.fetch;
+      const requests = [];
+      const days = 7;
+      const periodEnd = "2026-12-12";
+      const ids = ["-29_257", "-28_257", "-27_257"];
+      const areas = [{
+        id: 1,
+        celulas: [[-29, 257], [-28, 257], [-27, 257]],
+        numero_celulas: 3,
+        atual: 60,
+        excesso: 45,
+        municipios: [{ nome: "Manaus", uf: "AM" }],
+        persistencia: { 15: 2, 30: null },
+        geometria: { type: "Polygon", coordinates: [[
+          [-61, -4], [-59, -4], [-59, -2], [-61, -2], [-61, -4],
+        ]] },
+      }];
+      const completeCells = {
+        versao: 2, estado: "disponivel", modo: "completo", janela_dias: days,
+        periodo_inicio: "2026-12-06", periodo_fim: periodEnd,
+        atualizado_em: "2026-12-13T04:00:00Z", timezone: "America/Manaus",
+        anos: Array.from({ length: 10 }, (_, index) => 2016 + index),
+        areas,
+        celulas: ids.map((id, index) => {
+          const atual = 30 - index * 10;
+          return {
+            id, veredito: "atipico_recorde", atual, mediana: 0, maximo: 0,
+            superados: 10, anos_validos: 10, limite: 5, historico: Array(10).fill(0),
+            focos_sem_municipio: 0,
+            territorios: [
+              { id: "amazonia_legal", focos_dentro: atual },
+              { id: "estados:AM", focos_dentro: atual },
+              { id: "municipios:1302603", focos_dentro: atual },
+            ],
+          };
+        }),
+      };
+      const completeTerritories = {
+        versao: 2, estado: "disponivel", modo: "completo", janela_dias: days,
+        periodo_inicio: completeCells.periodo_inicio, periodo_fim: periodEnd,
+        atualizado_em: completeCells.atualizado_em, timezone: "America/Manaus",
+        territorios: [
+          ["amazonia_legal", "Amazônia Legal", "regiao", null],
+          ["estados:AM", "Amazonas", "estados", "amazonia_legal"],
+          ["municipios:1302603", "Manaus", "municipios", "estados:AM"],
+        ].map(([id, nome, tipo, pai]) => ({
+          id, nome, tipo, pai, anomalias: 3, recordes: 3, analisados: 3, areas: 1,
+          celulas_em_anomalia: ids,
+        })),
+      };
+      const partialCells = {
+        versao: 2, estado: "aguardando_passagens", modo: "parcial", janela_dias: days,
+        periodo_inicio: "2026-12-07", periodo_fim: "2026-12-13",
+        atualizado_em: "2026-12-13T16:00:00Z", timezone: "America/Manaus",
+        anos: null, celulas: null, areas: null, motivo: "Aguardando passagens suficientes.",
+      };
+      const partialTerritories = {
+        versao: 2, estado: "aguardando_passagens", modo: "parcial", janela_dias: days,
+        periodo_inicio: partialCells.periodo_inicio, periodo_fim: partialCells.periodo_fim,
+        atualizado_em: partialCells.atualizado_em, timezone: "America/Manaus",
+        territorios: null, motivo: partialCells.motivo,
+      };
+      const seriesDates = Array.from({ length: 30 }, (_, index) =>
+        new Date(Date.parse(`${periodEnd}T00:00:00Z`) - (29 - index) * 86400000)
+          .toISOString().slice(0, 10));
+      const series = {
+        versao: 1, estado: "disponivel", modo: "completo", janela_dias: days,
+        periodo_inicio: seriesDates[0], periodo_fim: periodEnd,
+        timezone: "America/Manaus", datas: seriesDates,
+        celulas: Object.fromEntries(completeCells.celulas.map((cell) => [cell.id, {
+          atual: Array(29).fill(0).concat(cell.atual),
+          limite: Array(29).fill(null).concat(cell.limite),
+        }])),
+      };
+
+      win.fetch = async (url, options) => {
+        const text = String(url);
+        requests.push(text);
+        if (text.includes("anomalia_celulas_completo_7d.json")) {
+          return new win.Response(JSON.stringify(completeCells));
+        }
+        if (text.includes("anomalia_territorios_completo_7d.json")) {
+          return new win.Response(JSON.stringify(completeTerritories));
+        }
+        if (text.includes("anomalia_celulas_parcial_7d.json")) {
+          return new win.Response(JSON.stringify(partialCells));
+        }
+        if (text.includes("anomalia_territorios_parcial_7d.json")) {
+          return new win.Response(JSON.stringify(partialTerritories));
+        }
+        if (text.includes("anomalia_serie_30d_7d.json")) {
+          return new win.Response(JSON.stringify(series));
+        }
+        return originalFetch(url, options);
+      };
+
+      try {
+        await waitFor(() => !doc.getElementById("layers-add").disabled);
+        doc.getElementById("mode-anomaly").click();
+        doc.querySelector('[data-local-mode="completo"]').click();
+        await waitFor(() => !doc.getElementById("anomaly-territory-content").hidden);
+        assert(win.location.search === "" && !doc.getElementById("sim-control"),
+          "O painel e o parâmetro externo de simulação devem ser removidos.");
+        assert(doc.getElementById("territory-statistics").hidden,
+          "O painel territorial operacional antigo não deve aparecer na análise.");
+        assert(doc.getElementById("anomaly-territory-anomalies").textContent === "3" &&
+          doc.getElementById("anomaly-territory-records").textContent === "3" &&
+          doc.getElementById("anomaly-territory-areas").textContent === "1",
+        "O painel territorial deve usar os produtos atuais de células e áreas.");
+        assert(requests.some((url) => url.includes("anomalia_celulas_completo_7d.json")) &&
+          !requests.some((url) => /anomalia_local_|distribuicao_focos_/.test(url)),
+        "A análise não deve consultar os produtos legados nem a simulação.");
+
+        doc.querySelector("#anomaly-major-list button").click();
+        await waitFor(() => !doc.getElementById("anomaly-hexagon-view").hidden);
+        await waitFor(() => doc.querySelectorAll("#anomaly-daily-values tbody tr").length === 30);
+        assert(doc.getElementById("anomaly-hexagon-id").textContent === ids[0] &&
+          doc.getElementById("anomaly-hexagon-verdict").textContent === "Recorde" &&
+          doc.getElementById("anomaly-hexagon-current").textContent === "30",
+        "O ranking deve abrir o mesmo hexágono e veredito do produto atual.");
+        const lastDaily = doc.querySelector("#anomaly-daily-values tbody tr:last-child");
+        assert(lastDaily.cells[0].textContent.includes("12/12/2026") &&
+          lastDaily.cells[1].textContent === doc.getElementById("anomaly-hexagon-current").textContent &&
+          lastDaily.cells[2].textContent === doc.getElementById("anomaly-hexagon-limit").textContent,
+        "O último ponto diário deve corresponder ao período e aos valores do cabeçalho.");
+        doc.getElementById("anomaly-hexagon-back").click();
+        assert(!doc.getElementById("anomaly-territory-view").hidden &&
+          doc.getElementById("anomaly-hexagon-view").hidden &&
+          doc.getElementById("period-label").textContent.includes("12/12/2026"),
+        "Voltar deve preservar o painel territorial e o período.");
+
+        doc.querySelector('[data-local-mode="parcial"]').click();
+        await waitFor(() => doc.getElementById("anomaly-territory-status").textContent.includes("Aguardando passagens"));
+        assert(doc.getElementById("anomaly-territory-anomalies").textContent === "—" &&
+          doc.getElementById("anomaly-territory-content").hidden,
+        "Aguardando passagens deve ser um estado explícito, não zero anomalias.");
+        result.textContent = "PASS";
+      } catch (error) {
+        result.textContent = `FAIL: ${error.message}`;
+        console.error(error);
+      } finally {
+        win.fetch = originalFetch;
+      }
+    }, { once: true });
+    frame.src = "../index.html?sim=2026-10-12";
+  </script>
+</body>
+</html>

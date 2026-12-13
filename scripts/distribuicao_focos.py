@@ -269,6 +269,7 @@ def geographic_results(cells, current, expected, excess, highlighted, side):
 def territorial_groups(counts, daily, result, cells, highlighted, territory, side):
     """Desagrega a referência regional pela grade fina, sem recalcular o veredito."""
     valid_years = result["anos_validos"]
+    year_positions = {year: index for index, year in enumerate(valid_years)}
     total = result["totais_por_ano"][str(result["periodo"]["fim"][:4])]
     totals = result["totais_por_ano"]
     fine_cells = sorted({(q, r) for _, q, r in counts} | {(q, r) for _, q, r in daily})
@@ -305,6 +306,7 @@ def territorial_groups(counts, daily, result, cells, highlighted, territory, sid
                 "areas": dict(zip(AREAS, areas)), "q": coarse[0], "r": coarse[1],
                 "destacada": coarse in flags, "atual": 0,
                 "esperado": 0.0 if valid_years else None,
+                "historico": [0] * len(valid_years),
                 "diarios": [0] * 30,
             }
     current_year = int(result["periodo"]["fim"][:4])
@@ -313,6 +315,7 @@ def territorial_groups(counts, daily, result, cells, highlighted, territory, sid
         if year == current_year:
             group["atual"] += count
         elif year in valid_years:
+            group["historico"][year_positions[year]] += count
             group["esperado"] += total * count / totals[str(year)] / len(valid_years)
     for (day_index, q, r), count in daily.items():
         grouped[fine_to_group[(q, r)]]["diarios"][day_index] += count

@@ -4,8 +4,8 @@
 <body>
   <output id="result">RUNNING</output>
   <script type="module">
-    import { GOES_LAYERS, GoesTimelineController, snapToGoesGrid, formatGoesTimestamp } from "../assets/js/goes19-player.js?v=14";
-    import { initLayersManager } from "../assets/js/layers-manager.js?v=53";
+    import { GOES_LAYERS, GoesTimelineController, snapToGoesGrid, formatGoesTimestamp } from "../assets/js/goes19-player.js?v=16";
+    import { initLayersManager } from "../assets/js/layers-manager.js?v=57";
     import { setTimeZone } from "../assets/js/time-zone.js";
     const result = document.getElementById("result");
     const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -282,6 +282,24 @@
         !controller.buffer.size && clock.hidden && controller.refreshTimer === null,
         "Remover todas as camadas deve limpar os tiles e o player.");
 
+      const syncEntry = entry(GOES_LAYERS[1]);
+      const syncController = new GoesTimelineController(L, makeMap());
+      await syncController.add(syncEntry);
+      const exact = now - 2 * 3_600_000;
+      syncController.startTime = now - 3_600_000;
+      syncController.buildFrames();
+      assert(await syncController.selectDetectionTime(syncEntry, iso(exact)) === exact &&
+        syncEntry.renderedTime === exact && syncController.frames.includes(exact) && !syncController.followingLatest,
+      "A sincronização deve ampliar a janela quando necessário e selecionar o quadro exato.");
+      assert(await syncController.selectDetectionTime(syncEntry, iso(now - 10 * 60_000)) === now - 20 * 60_000,
+        "Uma lacuna deve selecionar o quadro disponível imediatamente anterior.");
+      let missingTimeError = "";
+      try { await syncController.selectDetectionTime(syncEntry, iso(now - 4 * 3_600_000)); }
+      catch (error) { missingTimeError = error.message; }
+      assert(missingTimeError.includes("Não há quadro") && syncEntry.renderedTime === now - 20 * 60_000,
+        "Datas anteriores à disponibilidade devem informar erro, sem alegar sincronização.");
+      syncController.remove(syncEntry);
+
       const realNow = Date.now;
       const followEntry = entry(GOES_LAYERS[0]);
       const followController = new GoesTimelineController(L, makeMap());
@@ -373,7 +391,7 @@
         };
       };
       const map = makeMap();
-      initLayersManager(map, L, [{ setOpacity() {}, addTo() {} }], { setOpacity() {}, setVisible() {} });
+      const manager = initLayersManager(map, L, [{ setOpacity() {}, addTo() {} }], { setOpacity() {}, setVisible() {} });
       const referenceLegendHeight = document.getElementById("fire-map-legend").getBoundingClientRect().height;
       const add = document.getElementById("layers-add");
       document.querySelector('[data-layer-id="goes19-geocolor"]').click();
@@ -516,6 +534,35 @@
       document.querySelector('.layers-catalog-item[data-layer-id="goes19-geocolor"]').click();
       assert(!sharedPlayer.isConnected && !document.querySelector(".goes-temporal"),
         "O player deve desaparecer ao remover a última camada temporal pelo catálogo.");
+      const visibilityStates = [];
+      const unsubscribeFire = manager.onFireTempChange((shown) => visibilityStates.push(shown));
+      assert(await manager.toggleFireTemp(iso(now - 10 * 60_000)) === now - 20 * 60_000 &&
+        document.querySelector('.layer-card[data-layer-id="goes19-firetemp"] .firetemp-legend') &&
+        visibilityStates.at(-1), "A ação do popup deve adicionar, exibir e sincronizar Fire Temperature.");
+      const observedFrames = [];
+      const unsubscribeFrames = manager.onFireTempChange((shown, time) => observedFrames.push(time));
+      const currentSlider = document.querySelector('.goes-temporal input[type="range"]');
+      currentSlider.value = "0";
+      currentSlider.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(() => observedFrames.at(-1) !== now - 20 * 60_000);
+      assert(observedFrames.at(-1) !== now - 20 * 60_000,
+        "Alterar o player deve notificar o novo quadro ao popup.");
+      unsubscribeFrames();
+      await manager.toggleFireTemp(iso(now));
+      assert(!visibilityStates.at(-1) &&
+        document.querySelector('.layer-card[data-layer-id="goes19-firetemp"] .layer-visibility').getAttribute("aria-pressed") === "false",
+      "A segunda ação deve ocultar a camada existente.");
+      await manager.toggleFireTemp(iso(now));
+      assert(visibilityStates.at(-1) && document.querySelectorAll('.layer-card[data-layer-id="goes19-firetemp"]').length === 1,
+        "Reativar deve reutilizar a camada sem duplicá-la.");
+      document.querySelector('.layer-card[data-layer-id="goes19-firetemp"] .layer-remove').click();
+      assert(!visibilityStates.at(-1), "Remover a camada deve atualizar o estado do popup.");
+      let missingFrameError;
+      try { await manager.toggleFireTemp(iso(now - 4 * 3_600_000)); }
+      catch (error) { missingFrameError = error; }
+      assert(missingFrameError?.message.includes("Não há quadro") && !visibilityStates.at(-1),
+        "Sem quadro anterior, a imagem deve ser ocultada e o erro informado.");
+      unsubscribeFire();
       window.fetch = async () => { throw new Error("Falha de rede simulada"); };
       const failed = entry(GOES_LAYERS[0]);
       const failedController = new GoesTimelineController(L, makeMap());

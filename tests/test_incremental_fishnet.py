@@ -161,9 +161,15 @@ class IncrementalFishnetTests(unittest.TestCase):
             periods = {2025: (date(2025, 1, 1), date(2025, 1, 1))}
             annual, _ = aggregate_csv_files(inputs, periods, boundary)
             daily, _ = aggregate_csv_files(inputs, periods, boundary, group_by_day=True)
+            timed, _ = aggregate_csv_files(inputs, periods, boundary, group_by_time=True)
             self.assertEqual(
                 annual,
                 {(date.fromordinal(day).year, q, r): count for (day, q, r), count in daily.items()},
+            )
+            self.assertEqual(
+                sorted((day, time) for day, time, _, _ in timed),
+                [(date(2025, 1, 1).toordinal(), 11 * 3600 * 1_000_000),
+                 (date(2025, 1, 1).toordinal(), 21 * 3600 * 1_000_000)],
             )
 
     def test_sparse_exports_and_daily_download_plan(self):

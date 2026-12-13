@@ -234,7 +234,7 @@ def resolve_csv_columns(columns):
         normalized.setdefault(key, []).append(column)
 
     candidates = {
-        "datetime": {"datahora", "datahoragmt"},
+        "datetime": {"datahora", "datahoragmt", "datapas"},
         "satellite": {"satelite"},
         "latitude": {"latitude", "lat"},
         "longitude": {"longitude", "lon", "long"},
@@ -250,11 +250,11 @@ def resolve_csv_columns(columns):
     return resolved
 
 
-def hex_coordinates(x, y):
+def hex_coordinates(x, y, side=HEX_RADIUS_M):
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
-    q = (SQRT3 / 3 * x - y / 3) / HEX_RADIUS_M
-    r = (2 * y / 3) / HEX_RADIUS_M
+    q = (SQRT3 / 3 * x - y / 3) / side
+    r = (2 * y / 3) / side
     s = -q - r
     rq, rr, rs = np.rint(q), np.rint(r), np.rint(s)
     dq, dr, ds = np.abs(rq - q), np.abs(rr - r), np.abs(rs - s)
@@ -400,10 +400,14 @@ def load_territory(path, layer=None, state_column=None):
 
 def aggregate_csv_files(
     inputs, periods, boundary, chunk_size=DEFAULT_CHUNK_SIZE, group_by_day=False,
-    through_utc=None,
+    through_utc=None, group_by_time=False, hex_side_m=HEX_RADIUS_M, point_callback=None,
 ):
     if chunk_size < 1:
         raise ValueError("chunk_size precisa ser maior que zero.")
+    if group_by_day and group_by_time:
+        raise ValueError("Escolha apenas um agrupamento temporal.")
+    if point_callback is not None and (not group_by_time or not callable(point_callback)):
+        raise ValueError("A atribuição de pontos exige agrupamento temporal e uma função válida.")
     transformer = Transformer.from_crs(OUTPUT_CRS, TARGET_CRS, always_xy=True)
     boundary_wgs84 = gpd.GeoSeries([boundary], crs=TARGET_CRS).to_crs(OUTPUT_CRS).iloc[0]
     shapely.prepare(boundary)
@@ -453,10 +457,16 @@ def aggregate_csv_files(
                 selected = chunk.loc[mask]
                 if selected.empty:
                     continue
-                if group_by_day:
-                    selected_groups = timestamps.loc[mask].dt.tz_convert(
-                        LOCAL_TIMEZONE
-                    ).dt.date.map(date.toordinal).to_numpy(dtype=np.int64)
+                if group_by_day or group_by_time:
+                    local = timestamps.loc[mask].dt.tz_convert(LOCAL_TIMEZONE)
+                    selected_groups = local.dt.date.map(date.toordinal).to_numpy(dtype=np.int64)
+                    if group_by_time:
+                        if local.dt.nanosecond.ne(0).any():
+                            raise ValueError(f"{item.path.name}: precisão temporal inferior a microssegundos.")
+                        selected_time = (
+                            (local.dt.hour.astype("int64") * 3600 + local.dt.minute * 60 + local.dt.second) * 1_000_000
+                            + local.dt.microsecond
+                        ).to_numpy(dtype=np.int64)
                 else:
                     selected_groups = years.loc[mask].to_numpy(dtype=np.int64)
                 lat = pd.to_numeric(
@@ -494,11 +504,17 @@ def aggregate_csv_files(
                 if not inside.any():
                     continue
 
-                q, r = hex_coordinates(x[inside], y[inside])
-                grouped = np.column_stack((selected_groups[in_bounds][inside], q, r))
+                q, r = hex_coordinates(x[inside], y[inside], hex_side_m)
+                columns_to_group = [selected_groups[in_bounds][inside]]
+                if group_by_time:
+                    columns_to_group.append(selected_time[in_bounds][inside])
+                    if point_callback is not None:
+                        point_callback(columns_to_group[0], columns_to_group[1],
+                                       q, r, projected_points[inside])
+                grouped = np.column_stack((*columns_to_group, q, r))
                 unique, amounts = np.unique(grouped, axis=0, return_counts=True)
-                for (year, axial_q, axial_r), amount in zip(unique, amounts):
-                    counts[(int(year), int(axial_q), int(axial_r))] += int(amount)
+                for key, amount in zip(unique, amounts):
+                    counts[tuple(int(value) for value in key)] += int(amount)
         finally:
             reader.close()
 

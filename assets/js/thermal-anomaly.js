@@ -54,7 +54,7 @@ export function thermalSeries(intervals, latest) {
   return { slots, change, first, last };
 }
 
-export function initThermalAnomaly(map, L, territory) {
+export function initThermalAnomaly(map, L, territory, imageControl) {
   const countTrend = initThermalCountTrend();
   const status = document.getElementById("thermal-status");
   const total = document.getElementById("thermal-total");
@@ -82,6 +82,7 @@ export function initThermalAnomaly(map, L, territory) {
   let selectedCluster = null;
   let chart = null;
   let popupTimes = [];
+  let unsubscribeImage = null;
   let visibleCategories = new Set(["active", "inactive"]);
 
   function clearTrend(message = "Selecione uma anomalia no mapa para ver sua evolução.") {
@@ -201,6 +202,17 @@ export function initThermalAnomaly(map, L, territory) {
     document.getElementById("territory-heading").focus();
   });
 
+  function renderPopupTime(popup) {
+    const { date, properties, button, note } = popup;
+    const previousNote = note.textContent;
+    const time = formatDateTime(properties.acq_datetime_utc, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    date.textContent = `${formatDateTime(properties.acq_datetime_utc)} (${getTimeZone()})`;
+    button.textContent = `${popup.imageVisible ? "Ocultar" : "Ativar"} Imagem GOES-19 (${time})`;
+    note.textContent = popup.selectedTime == null ? `Sincroniza timeline para ${time}` :
+      `Quadro selecionado: ${formatDateTime(popup.selectedTime)} (${getTimeZone()})${popup.selectedTime !== Date.parse(properties.acq_datetime_utc) ? ` · anterior à detecção (${formatDateTime(properties.acq_datetime_utc, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })})` : ""}.`;
+    if (note.textContent !== previousNote) popup.instance?.update();
+  }
+
   function renderTimes(features) {
     const latest = data.metadata.latest_detection_utc;
     updated.textContent = latest ? `${formatDateTime(latest)} (${getTimeZone()})` : "Indisponível";
@@ -212,13 +224,99 @@ export function initThermalAnomaly(map, L, territory) {
       `${stale ? "Varredura atrasada: não representa necessariamente atividade atual. " : ""}Dados provisórios NOAA GOES-19; detecções podem chegar com atraso.` +
       (data.metadata.missing_scans ? ` Histórico incompleto: ${data.metadata.missing_scans} varreduras ausentes nas últimas 144 horas.` : "") +
       ` Processado em ${processed} (${getTimeZone()}).`;
-    const offsetFormatter = new Intl.DateTimeFormat("pt-BR", { timeZone: getTimeZone(), timeZoneName: "shortOffset" });
-    for (const { date, zone, properties } of popupTimes) {
-      date.textContent = formatDateTime(properties.acq_datetime_utc, { dateStyle: "short", timeStyle: "short" });
-      const offset = offsetFormatter.formatToParts(new Date(properties.acq_datetime_utc))
-        .find((part) => part.type === "timeZoneName").value;
-      zone.textContent = `${offset} (${getTimeZone()})`;
+    for (const popup of popupTimes) renderPopupTime(popup);
+  }
+
+  function createPopup(feature) {
+    const p = feature.properties;
+    const [lon, lat] = feature.geometry.coordinates;
+    const popup = document.createElement("div");
+    popup.className = "thermal-popup";
+    const header = document.createElement("div");
+    header.className = "thermal-popup-header";
+    const heading = document.createElement("span");
+    heading.textContent = "Anomalia térmica";
+    const badge = document.createElement("span");
+    badge.className = `thermal-popup-badge ${p.active ? "is-active" : "is-inactive"}`;
+    badge.textContent = p.active ? "● ATIVO" : "● INATIVO";
+    header.append(heading, badge);
+    const location = document.createElement("strong");
+    location.className = "thermal-popup-location";
+    location.textContent = [p.municipality, p.state].filter(Boolean).join(" - ") || "Localização não informada";
+    const coordinates = document.createElement("div");
+    coordinates.className = "thermal-popup-coordinates";
+    const coords = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "thermal-popup-copy";
+    copy.textContent = "⧉";
+    copy.setAttribute("aria-label", "Copiar coordenadas");
+    const copyStatus = document.createElement("span");
+    copyStatus.setAttribute("role", "status");
+    let copyTimer;
+    copy.addEventListener("click", async () => {
+      clearTimeout(copyTimer);
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("Área de transferência indisponível neste navegador.");
+        await navigator.clipboard.writeText(coords);
+        copyStatus.textContent = "Copiado";
+        copyTimer = setTimeout(() => { copyStatus.textContent = ""; info.instance?.update(); }, 1500);
+      } catch (error) {
+        copyStatus.textContent = `Não foi possível copiar: ${error.message}`;
+      }
+      info.instance?.update();
+    });
+    coordinates.append(document.createTextNode(coords), copy, copyStatus);
+    const time = document.createElement("div");
+    time.className = "thermal-popup-time";
+    const date = document.createElement("span");
+    time.append("Última detecção: ", date);
+    const telemetry = document.createElement("div");
+    telemetry.className = "thermal-popup-telemetry";
+    const frp = document.createElement("strong");
+    frp.textContent = Number.isFinite(p.frp) && p.frp >= 0 ? `${formatDecimal.format(p.frp)} MW` : "N/D";
+    const slots = thermalSeries(p.interval_frp, p.acq_datetime_utc).slots;
+    const detections = slots.filter((slot) => slot.detections > 0).length;
+    telemetry.append("FRP: ", frp, ` · ${detections} / 12 coletas (${formatNumber.format(Math.round(detections / 12 * 100))}%)`);
+    if (data.metadata.missing_scans) {
+      telemetry.append(" · histórico incompleto");
+      telemetry.title = "Histórico incompleto: coletas ausentes podem afetar a persistência.";
     }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "thermal-popup-image";
+    const zoom = document.createElement("button");
+    zoom.type = "button";
+    zoom.className = "thermal-popup-zoom";
+    zoom.textContent = "⌕  Zoom no Ponto";
+    zoom.addEventListener("click", () => {
+      map.flyTo([lat, lon], 12, { animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches });
+    });
+    const note = document.createElement("div");
+    note.className = "thermal-popup-note";
+    const feedback = document.createElement("div");
+    feedback.className = "thermal-popup-feedback";
+    feedback.setAttribute("role", "status");
+    const info = { date, properties: p, button, note, imageVisible: false, selectedTime: null };
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      feedback.textContent = "Atualizando imagem GOES-19…";
+      info.instance?.update();
+      try {
+        info.selectedTime = await imageControl.toggleFireTemp(p.acq_datetime_utc);
+        feedback.textContent = "";
+      } catch (error) {
+        info.selectedTime = null;
+        feedback.textContent = `Não foi possível sincronizar: ${error.message}`;
+      } finally {
+        button.disabled = false;
+        renderPopupTime(info);
+        info.instance?.update();
+      }
+    });
+    popup.append(header, location, coordinates, time, telemetry, button, zoom, note, feedback);
+    popupTimes.push(info);
+    return { popup, info };
   }
 
   function render() {
@@ -237,32 +335,25 @@ export function initThermalAnomaly(map, L, territory) {
     else countTrend.setData(data.history, data.metadata.window_end_utc, (areas) => territory.matchesSelection(areas));
     for (const feature of mapFeatures.sort((a, b) => Number(a.properties.active) - Number(b.properties.active))) {
       const p = feature.properties;
-      const popup = document.createElement("div");
-      popup.className = "fire-popup";
-      const title = document.createElement("strong");
-      title.append("Anomalia térmica · ");
-      const state = document.createElement("span");
-      state.textContent = p.active ? "ATIVO" : "INATIVO";
-      state.style.color = p.active ? activeColor : "#94a3b8";
-      title.append(state);
-      const time = document.createElement("div");
-      time.append("Última detecção em:");
-      time.append(document.createElement("br"));
-      const date = document.createElement("span");
-      const zone = document.createElement("em");
-      time.append(date, " ", zone);
-      popupTimes.push({ date, zone, properties: p });
-      const location = document.createElement("div");
-      location.textContent = [p.municipality, p.state].filter(Boolean).join(" · ") || "Localização não informada";
-      popup.append(title, time, location);
+      const { popup, info } = createPopup(feature);
       L.circleMarker([feature.geometry.coordinates[1], feature.geometry.coordinates[0]], {
         pane: "thermalPane", className: `thermal-marker ${p.active ? "thermal-marker-active" : "thermal-marker-inactive"}`, bubblingMouseEvents: false,
         radius: 5, stroke: p.active, color: "#fff3c4", weight: 1.5, fillColor: p.active ? activeColor : "#94a3b8",
         fillOpacity: p.active ? 0.9 : thermalInactiveOpacity(p.acq_datetime_utc, data.metadata.window_end_utc, data.metadata.window_minutes),
-      }).bindPopup(popup).on("popupopen", () => {
+      }).bindPopup(popup, { className: "thermal-popup-wrapper", maxWidth: 300, keepInView: true }).on("popupopen", (event) => {
+        info.instance = event?.popup;
+        unsubscribeImage?.();
+        unsubscribeImage = imageControl.onFireTempChange((shown, currentTime) => {
+          info.imageVisible = shown;
+          if (!shown || (currentTime !== undefined && info.selectedTime !== currentTime)) info.selectedTime = null;
+          renderPopupTime(info);
+        });
         showTrend(feature);
         if (window.matchMedia("(max-width: 800px)").matches) trendSection.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }).on("popupclose", () => {
+        info.instance = null;
+        unsubscribeImage?.();
+        unsubscribeImage = null;
         if (selectedCluster === p.cluster_id) clearTrend();
       }).addTo(layer);
     }

@@ -42,6 +42,15 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
 
 ## Componentes existentes
 
+- A análise local de anomalias alterna um único painel entre o recorte territorial
+  (resumo, navegação hierárquica e maiores anomalias) e o detalhe do hexágono.
+  Mapa, ranking territorial e detalhe usam os mesmos produtos de células e
+  territórios, no mesmo período; o parâmetro externo `sim` não altera os dados.
+  Voltar preserva território e filtros. O detalhe combina a série histórica do
+  mesmo período com limite e mediana, e a série móvel de 30 dias; a série diária
+  só é carregada ao abrir uma célula. A geometria das áreas vem do produto de
+  células. Dados aguardando passagem ou indisponíveis aparecem como estado
+  explícito, nunca como zero.
 - Áreas prioritárias: análise regional experimental com dados atuais,
   identificados pelo período UTC e acompanhados de aviso de desatualização. O kernel
   de raio 22 km e limiar 30 usa no mínimo 26 detecções; a área passa quando tem
@@ -84,12 +93,18 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   no rodapé permite reabri-lo e alterar essa escolha. Quando o armazenamento
   estiver indisponível, o diálogo informa que a preferência não pode ser salva.
 - Cabeçalho e painel: superfícies secundárias, bordas discretas e texto neutro.
-- Em focos de calor, os cartões alternam entre pontos e kernel, preservando
+- Em focos de calor, os cartões alternam entre pontos, kernel e idade, preservando
   satélite, território, períodos e faixas visíveis. O kernel soma pesos
   quárticos com raio de 0,2° e escala fixa até 1.000; a resolução da tela
   pode alterar a aparência em relação ao QGIS. A rampa contínua vai de
   transparente e roxo escuro a amarelo-claro; intensidades baixas podem ser
   pouco visíveis. Não representa área queimada.
+- O modo “Idade dos focos” usa aros e rótulos de 6h, 12h e 1d a 7d, mais
+  7d ou mais, conforme a idade relativa ao fim da atualização disponível. Os
+  aros têm diâmetro de referência de 0,0025° em longitude (EPSG:4326), variam
+  com o zoom e não representam área queimada; os rótulos aparecem apenas
+  quando cabem legivelmente. Cada visualização apresenta apenas sua legenda;
+  os filtros de idade permanecem disponíveis em Camadas ativas.
 - Avisos sobre o mapa possuem fechamento acessível; novas mensagens continuam
   sendo apresentadas e as informações essenciais permanecem nos painéis.
 - O botão de localização solicita permissão apenas ao ser acionado e mostra uma
@@ -283,16 +298,28 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   no limite de 72 horas. A ausência de detecção não comprova
   que o fogo esteja extinto. Dados são provisórios. No celular, os pontos ativos
   têm raio 25% maior para facilitar a seleção; os demais permanecem inalterados.
+- O popup térmico mostra a localização, coordenadas copiáveis, horário no fuso
+  selecionado, FRP do ponto representativo e coletas com detecção nas últimas
+  12 janelas de dez minutos do agrupamento. Varreduras ausentes podem afetar a
+  persistência. O botão de imagem adiciona ou liga Fire Temperature RGB e busca
+  o último quadro disponível até a detecção, pausando o player compartilhado;
+  informa o horário efetivamente selecionado ou o erro, e não presume que uma
+  imagem anterior represente o mesmo instante. A imagem pode ter latência,
+  lacunas e resolução distinta da detecção. O zoom preserva o popup; enquanto
+  aberto, o cabeçalho sobre o mapa é ocultado para não cobrir seus controles.
 - A introdução térmica e as informações sobre o GOES-19 ficam na caixa
   expansível “Entenda o dado”; a última detecção permanece visível fora dela.
 - A legenda térmica apresenta símbolos e nota em uma linha, com rolagem horizontal
   por toque ou teclado quando necessário.
+- As legendas de idade dos focos e kernel seguem a mesma altura e duas linhas no
+  computador; as notas ficam na linha do título e permitem rolagem horizontal.
+  Ao entrar em idade dos focos, as faixas de 6h a 7d são ativadas, preservando
+  as faixas mais antigas já selecionadas e permitindo ajustes posteriores.
 - A análise experimental de distribuição de focos substitui a visualização de
   desvio por hexágono. Usa células de lado 25 km e mostra resultado, distâncias
   ajustada e bruta, posição histórica, anos utilizados e excluídos e limitações.
   Seu recorte compreende os nove estados integrais, incluindo todo o Maranhão.
-  O mapa distingue células com excesso destacado das demais; filtros de legenda
-  afetam somente o mapa. Sem veredito, não apresenta células e identifica o motivo.
+  Seus indicadores permanecem disponíveis separadamente do mapa local.
   A legenda fica junto ao mapa e avisa que ausência de cor não indica ausência
   de fogo. A classificação é exploratória, não uma probabilidade ou decisão
   operacional, e depende da escala, da janela e dos sensores.
@@ -305,13 +332,80 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   Centros fora dos limites podem fazer a soma dos recortes diferir do total
   regional; o esperado não é a média histórica absoluta de focos.
   Células e manchas destacadas são regionais e podem cruzar os limites.
+  Na visão territorial, o detalhe precede o ranking e ambos acompanham o recorte;
+  o gráfico compara contagens do mesmo período em cada ano e calcula média móvel
+  apenas com três anos consecutivos válidos. Anos excluídos são lacunas, não zero.
+  Quando o período atual não cumpre os critérios de qualidade regional, sua
+  contagem observada permanece visível, mas não entra na média móvel.
+  Ao selecionar uma célula no mapa local, a visão territorial é substituída
+  pelo histórico e veredito local da célula inteira. Um botão retorna ao
+  detalhe territorial. Dados antigos sem séries por grupo exibem a
+  indisponibilidade até a próxima geração, sem inventar históricos.
   A série diária mostra focos nas células destacadas da janela selecionada,
   aplicadas igualmente aos últimos 30 dias; mudar a janela pode alterar toda a
   série. Dias sem registros na região são identificados, não tratados como zero.
   Sem veredito regional, referência territorial e série destacada ficam ocultas.
-- O workflow diário gera e publica `distribuicao_focos_{dias}d.json` para os
-  cinco períodos. Após publicar esta versão, execute primeiro a atualização
-  diária completa para disponibilizar os arquivos antes das atualizações parciais.
+- O mapa de anomalia local classifica cada célula de lado 25 km pela própria
+  contagem no mesmo período de 2016 ao ano anterior. É atípica quando supera
+  estritamente ao menos 90% dos anos válidos e excede a mediana em 3, 5, 7, 10
+  ou 15 focos para janelas de 1, 3, 7, 15 ou 30 dias, respectivamente.
+  Atípica que supera todos os anos válidos é recorde. Menos de oito anos válidos
+  resulta em histórico insuficiente. Empates não contam; períodos cobertos
+  sem focos contam zero. Em ano não bissexto, 29 de fevereiro vira 28; cada
+  janela histórica conserva o número de dias a partir da data final.
+  Os focos são atribuídos diretamente à grade local de 25 km; a base v2 é
+  separada da grade fina usada pela distribuição regional.
+  O modo de hoje aguarda as 17h e uma detecção de referência a partir das 12h
+  em Manaus. O resultado é preliminar e a janela histórica permanece completa;
+  os demais dias usam a janela de 10h a 22h em Manaus.
+  O dia completo só é usado após seu encerramento e cobertura declarada.
+  Arquivos de fontes declaram intervalos, mas não garantem que o sensor operou
+  sem lacunas. NPP-375 até 2019 e NOAA-20 desde 2020 não são equivalentes.
+  Áreas reúnem três ou mais células atípicas ou recordes conectadas por lado;
+  são ordenadas pela soma do excesso sobre a mediana. Municípios são os
+  intersectados pelas células, não uma medição de área queimada. Persistência
+  conta as células da área também atípicas em cada janela maior disponível.
+  O produto local inclui `areas`, inclusive como lista vazia quando não há
+  áreas ou o período está indisponível. Arquivos anteriores sem esse campo
+  são incompatíveis e devem ser regenerados, não interpretados como ausência
+  de áreas.
+  A atribuição territorial dos focos usa as coordenadas originais filtradas
+  pelo mesmo sensor, horário e limite da contagem local, sem usar o centro ou
+  a interseção do hexágono como substitutos. Na camada municipal, cada foco
+  conta em no máximo um município: prioriza-se o interior e, havendo empate,
+  o menor identificador em ordem lexicográfica. Pontos fora dos municípios
+  permanecem sem atribuição, sem aproximação por distância; a quantidade por
+  célula é informada em `focos_sem_municipio`. Outros recortes
+  sobrepostos podem contar o mesmo foco; `amazonia_legal` o conta uma vez.
+  Os identificadores de outros recortes usam `tipo:id`. Essa atribuição ainda
+  não altera os indicadores regionais existentes.
+  O pipeline também prepara, sem alterar a interface existente, arquivos
+  `anomalia_celulas_{modo}_{dias}d.json` e
+  `anomalia_territorios_{modo}_{dias}d.json`, com versão de esquema e estado
+  explícito. Os históricos e limites são da célula inteira; a associação aos
+  recortes usa os focos originais. Células analisadas intersectam a geometria
+  do recorte; anomalias exigem ao menos um foco dentro dele. Grupos de três ou
+  mais células vizinhas são regionais e contam no recorte quando uma célula do
+  grupo contém foco nele. Municípios têm como pai o estado; UCs e TIs usam a
+  Amazônia Legal, pois podem abranger mais de um estado. Recortes sobrepostos
+  podem contar a mesma célula, mas o total regional não a duplica.
+  O atualizador preserva temporariamente as fontes recentes; fontes recuperadas
+  são verificadas pelo SHA-256 registrado na base e suas contagens por aquisição
+  são comparadas com o SQLite. Divergências ou fontes ausentes geram estado
+  indisponível, nunca contagens territoriais iguais a zero.
+  `anomalia_serie_30d_{dias}d.json` contém 30 datas completas, com soma móvel
+  da janela e limite recalculado para cada data usando sua própria cobertura
+  histórica. Células sem focos no intervalo têm soma zero; limites sem oito
+  anos válidos são `null`. No modo preliminar, a interface reutiliza essa série
+  completa e acrescenta o ponto parcial do produto de células.
+  A distribuição espacial regional e seus indicadores continuam independentes
+  e indicam seu período, que pode diferir do exibido pelo mapa local.
+- O workflow diário gera `distribuicao_focos_{dias}d.json` separadamente e
+  publica os produtos de células e territórios por modo e janela, além de
+  `anomalia_serie_30d_{dias}d.json`. A análise compartilhada gera esses produtos
+  diretamente; não é necessário gerar e publicar antes arquivos locais
+  intermediários. Na primeira execução, a reconstrução da base temporal usa
+  fontes anuais, mensais e diárias do INPE e pode demorar.
 - Estatísticas territoriais térmicas usam os mesmos recortes e navegação dos
   focos, mas contam agrupamentos pelo ponto da última detecção. Barras separadas
   mostram ativos e inativos, na escala do maior total da lista. O ranking prioriza

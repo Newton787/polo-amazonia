@@ -420,6 +420,35 @@ export class GoesTimelineController {
     return false;
   }
 
+  async selectDetectionTime(entry, timestamp) {
+    const detection = Date.parse(timestamp);
+    if (!Number.isFinite(detection)) throw new Error("Horário da detecção inválido.");
+    if (this.busy || !this.entries.has(entry) || !entry.visible || !this.capabilities?.has(entry.layerId)) {
+      throw new Error("A imagem GOES-19 ainda não está disponível para sincronização.");
+    }
+    const selected = latestAvailable(this.capabilities.get(entry.layerId), detection);
+    if (selected === null) throw new Error("Não há quadro GOES-19 disponível anterior à detecção.");
+    this.stop();
+    this.followingLatest = false;
+    let index = this.frames.indexOf(selected);
+    if (index < 0) {
+      this.startTime = selected - 3 * 3_600_000;
+      this.endTime = selected;
+      this.deltaMinutes = 10;
+      this.intervalAmount = 10;
+      this.intervalUnit = "minutos";
+      this.buildFrames();
+      this.clearBuffer();
+      this.bufferActive = false;
+      index = this.frames.length - 1;
+    }
+    await this.load(index);
+    if (entry.renderedTime !== selected || entry.temporalState !== "available") {
+      throw new Error("Não foi possível carregar o quadro GOES-19 selecionado.");
+    }
+    return selected;
+  }
+
   async refreshAvailability() {
     if (!this.entries.size || this.refreshOperation) return;
     if (this.busy) { this.scheduleRefresh(5_000); return; }
@@ -720,6 +749,7 @@ export class GoesTimelineController {
     view.status.textContent = [this.message, this.refreshError, this.bufferError ? "Buffer em memória indisponível; reprodução sem buffer." : ""]
       .filter(Boolean).join(" ");
     view.status.hidden = !view.status.textContent;
+    this.onFrameChange?.(this.current);
     for (const entry of this.entries) {
       if (entry.statusNode) {
         const label = entry.temporalStatus || "Consultando disponibilidade.";

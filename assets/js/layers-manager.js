@@ -1,8 +1,8 @@
-import { GOES_LAYERS, GoesTimelineController } from "./goes19-player.js?v=14";
+import { GOES_LAYERS, GoesTimelineController } from "./goes19-player.js?v=16";
 import { createSentinelLayer } from "./sentinel2-layer.js?v=3";
 import { formatDateTime, getTimeZone, onTimeZoneChange } from "./time-zone.js";
 import { FIRE_AGE_BANDS } from "./fire-age.js?v=2";
-import { DISTRIBUTION_LEGEND } from "./grid.js?v=3";
+import { DISTRIBUTION_LEGEND } from "./grid.js?v=5";
 import { createWindLayer, fetchWindForecast, WIND_LEGEND } from "./wind-layer.js?v=4";
 import { dailyCenterTile, dailyTileUrl, latestDailyAtCenter, latestDailyDate } from "./gibs-daily.js?v=2";
 
@@ -112,6 +112,14 @@ export function initLayersManager(map, L, basemapLayers, territorialLayer) {
   });
   let openBeforeSearch = null;
   const active = [];
+  const fireTempListeners = new Set();
+  const fireTemp = definitions.find((entry) => entry.id === "goes19-firetemp");
+  function fireTempVisible() {
+    return active.includes(fireTemp) && fireTemp.visible && fireTemp.opacity > 0;
+  }
+  function notifyFireTemp() {
+    for (const listener of fireTempListeners) listener(fireTempVisible(), goes?.current ?? null);
+  }
   const territorial = { id: "territorial", name: "Inteligência territorial", color: "#ff5252", visible: true, opacity: 100, lastOpacity: 100,
     description: "Visualização da análise selecionada no painel territorial. Os filtros da legenda afetam apenas o mapa, sem alterar limites, contagens ou estatísticas." };
   let territorialMode = "fires";
@@ -526,6 +534,7 @@ export function initLayersManager(map, L, basemapLayers, territorialLayer) {
     if (entry.daily) cancelDaily(entry);
     if (entry.wind) entry.layer = null;
     active.splice(active.indexOf(entry), 1);
+    if (entry === fireTemp) notifyFireTemp();
     if (entry.daily && !active.some((item) => item.daily)) {
       clearInterval(dailyRefresh);
       dailyRefresh = null;
@@ -654,12 +663,14 @@ export function initLayersManager(map, L, basemapLayers, territorialLayer) {
       if (entry.temporal) {
         if (!goes) {
           goes = new GoesTimelineController(L, map, { clock: document.getElementById("goes-map-clock") });
+          goes.onFrameChange = notifyFireTemp;
           addButton.insertAdjacentElement("afterend", goes.element);
         }
-        goes.add(entry);
+        entry.temporalOperation = goes.add(entry);
       }
       setStatus(`Camada ${entry.name} adicionada.`);
       renderList();
+      if (entry === fireTemp) notifyFireTemp();
     } catch (error) {
       console.error(`Erro ao adicionar ${entry.name}:`, error);
       setStatus(`Não foi possível adicionar ${entry.name.toLocaleLowerCase("pt-BR")}: ${error.message}`, true);
@@ -850,7 +861,7 @@ export function initLayersManager(map, L, basemapLayers, territorialLayer) {
               else map.removeLayer(layer);
             }
           }
-          if (entry.temporal) goes.add(entry);
+          if (entry.temporal) entry.temporalOperation = goes.add(entry);
           if (entry.daily) {
             if (visible) refreshDaily(entry);
             else cancelDaily(entry);
@@ -862,7 +873,14 @@ export function initLayersManager(map, L, basemapLayers, territorialLayer) {
         visibility.title = label;
         visibility.setAttribute("aria-pressed", String(entry.visible));
         renderMapLegends();
+        if (entry === fireTemp) notifyFireTemp();
       }
+      entry.setVisibilityFromPopup = (visible) => {
+        if (visible && entry.opacity === 0) {
+          opacity.value = String(entry.lastOpacity);
+          opacity.dispatchEvent(new Event("input", { bubbles: true }));
+        } else setVisibility(visible);
+      };
       visibility.addEventListener("click", () => {
         if (!entry.visible && entry.opacity === 0) {
           opacity.value = String(entry.lastOpacity);
@@ -1110,6 +1128,35 @@ export function initLayersManager(map, L, basemapLayers, territorialLayer) {
   setStatus("");
   addButton.disabled = false;
   return {
+    onFireTempChange(listener) {
+      fireTempListeners.add(listener);
+      listener(fireTempVisible(), goes?.current ?? null);
+      return () => fireTempListeners.delete(listener);
+    },
+    async toggleFireTemp(timestamp) {
+      if (fireTempVisible()) {
+        fireTemp.setVisibilityFromPopup(false);
+        return null;
+      }
+      if (!active.includes(fireTemp)) await addLayer(fireTemp);
+      else fireTemp.setVisibilityFromPopup(true);
+      if (!active.includes(fireTemp) || !fireTemp.visible || !goes) {
+        throw new Error("Não foi possível ativar a imagem GOES-19.");
+      }
+      await fireTemp.temporalOperation;
+      if (!active.includes(fireTemp) || !fireTemp.visible || !goes) {
+        throw new Error("A camada GOES-19 foi removida ou ocultada durante a sincronização.");
+      }
+      const controller = goes;
+      try {
+        return await controller.selectDetectionTime(fireTemp, timestamp);
+      } catch (error) {
+        if (goes === controller && active.includes(fireTemp) && fireTemp.visible) {
+          fireTemp.setVisibilityFromPopup(false);
+        }
+        throw error;
+      }
+    },
     setTerritorialMode(mode) {
       if (!territorialLegends[mode]) throw new Error("Legenda territorial inválida.");
       if (territorialMode === mode) return;

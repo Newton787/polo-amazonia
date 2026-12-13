@@ -319,13 +319,16 @@
         doc.querySelectorAll(".leaflet-priority-pane path")[19].dispatchEvent(
           new win.MouseEvent("click", { bubbles: true })
         );
-        await new Promise((resolve) => setTimeout(resolve, 400));
-        const farRect = farCard.getBoundingClientRect();
-        const listRect = doc.getElementById("priority-list").getBoundingClientRect();
-        assert(farCard.getAttribute("aria-expanded") === "true" &&
-          farRect.top >= listRect.top - 2 && farRect.bottom <= listRect.bottom + 2 &&
-          farRect.top >= doc.querySelector(".map-area").getBoundingClientRect().bottom - 2 &&
-          farRect.bottom <= win.innerHeight + 2,
+        const farCardIsVisible = () => {
+          const farRect = farCard.getBoundingClientRect();
+          const listRect = doc.getElementById("priority-list").getBoundingClientRect();
+          return farCard.getAttribute("aria-expanded") === "true" &&
+            farRect.top >= listRect.top - 2 && farRect.bottom <= listRect.bottom + 2 &&
+            farRect.top >= doc.querySelector(".map-area").getBoundingClientRect().bottom - 2 &&
+            farRect.bottom <= win.innerHeight + 2;
+        };
+        await waitFor(farCardIsVisible);
+        assert(farCardIsVisible(),
         "Selecionar uma área distante no mapa deve revelar seu cartão expandido na lista.");
         frame.style.width = "1000px";
         await waitFor(() => !win.matchMedia("(max-width: 800px)").matches);
@@ -703,6 +706,23 @@
           }
         }
         doc.getElementById("mode-fires").click();
+        for (const [mode, selector] of [["age", ".fire-age-scale"], ["kernel", ".fire-kernel-labels"]]) {
+          doc.querySelector(`[data-fire-visualization="${mode}"]`).click();
+          const legend = doc.getElementById(`fire-${mode === "age" ? "age-visual" : "kernel"}-legend`);
+          const heading = legend.querySelector("h2").getBoundingClientRect();
+          const content = legend.querySelector(selector);
+          const note = legend.querySelector("p");
+          assert(fireMapLegend.getBoundingClientRect().height === referenceLegendHeight &&
+            heading.bottom <= content.getBoundingClientRect().top &&
+            note.getBoundingClientRect().top === heading.top && note.tabIndex === 0 && content.tabIndex === 0,
+          "As legendas de idade e kernel devem manter duas linhas, altura padrão e rolagem acessível.");
+          if (note.scrollWidth > note.clientWidth) {
+            note.scrollLeft = 0;
+            note.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+            assert(note.scrollLeft > 0, "A nota deve permitir rolagem pelo teclado.");
+          }
+        }
+        doc.querySelector('[data-fire-visualization="points"]').click();
         const territorialVisibility = doc.querySelector('.layer-card[data-layer-id="territorial"] .layer-visibility');
         territorialVisibility.click();
         assert(!doc.getElementById("map-legend-visibility").hidden &&
@@ -815,69 +835,14 @@
         frame.style.width = "390px";
         await waitFor(() => layers.parentElement === track);
         assert(!territory.inert && layers.inert, "O retorno ao celular deve restaurar o território.");
-        const originalFetch = win.fetch;
-        win.fetch = (url, options) => {
-          const match = String(url).match(/distribuicao_focos_(\d+)d\.json/);
-          if (!match) return originalFetch(url, options);
-          const days = Number(match[1]);
-          const blocked = days === 3;
-          const firstDaily = Array(30).fill(0);
-          const secondDaily = Array(30).fill(0);
-          if (!blocked) for (let i = 23; i < 29; i++) { firstDaily[i] = 50; secondDaily[i] = 30; }
-          firstDaily[29] = blocked ? 600 : 300;
-          secondDaily[29] = blocked ? 400 : 220;
-          const start = Date.parse("2026-05-05T00:00:00Z");
-          const zeroDays = firstDaily.flatMap((value, i) => value + secondDaily[i] === 0
-            ? [new Date(start + i * 86400000).toISOString().slice(0, 10)] : []);
-          const payload = {
-            resumo: {
-              periodo: { inicio: days === 3 ? "2026-06-01" : "2026-05-28", fim: "2026-06-03", timezone: "America/Manaus", janela: "10:00-22:00" },
-              veredito: blocked ? "sem_veredito" : "atipica", d: 0.35, d_bruto: 0.34, k: 5, n: 5,
-              anos_validos: [2021, 2022, 2023, 2024, 2025], anos_excluidos: {},
-              motivos_sem_veredito: blocked ? ["dias_sem_focos_no_periodo_atual"] : [],
-              dias_sem_focos_no_territorio: {}, totais_por_ano: { 2026: 1000 },
-              parametros: { cell_side_m: 25000, min_total: 500, min_excess: 50 }, recorte: null,
-            },
-            celulas: [{ q: 50, r: 250, atual: 1000, esperado: 1000, excesso: 0, destacada: true, id_mancha: 1 }],
-            territorial: { inicio_diario: "2026-05-05", dias_sem_registros: zeroDays, grupos: [
-              { q: 50, r: 250, atual: 600, esperado: 600, destacada: true, diarios: firstDaily,
-                areas: { estados: ["AM"], municipios: [], ucs: [], tis: [] } },
-              { q: 50, r: 250, atual: 400, esperado: 400, destacada: true, diarios: secondDaily,
-                areas: { estados: ["PA"], municipios: [], ucs: [], tis: [] } },
-            ] },
-          };
-          return Promise.resolve(new win.Response(JSON.stringify(payload), { status: 200 }));
-        };
         doc.getElementById("mode-anomaly").click();
-        doc.querySelector('#anomaly-panel [data-days="7"]').click();
-        await waitFor(() => doc.getElementById("distribution-verdict").textContent === "Atípica");
-        assert(doc.getElementById("distribution-d").textContent === "35%" &&
-          doc.getElementById("distribution-years").textContent.includes("2021, 2022, 2023, 2024, 2025"),
-        "A distribuição deve mostrar D e os anos efetivamente usados.");
-        assert(doc.getElementById("territory-statistics").closest("#anomaly-panel") &&
-          doc.querySelectorAll("#distribution-daily-values tbody tr").length === 30 &&
-          doc.getElementById("distribution-daily-status").textContent.includes("sem registros"),
-        "O painel deve mostrar o ranking territorial e os 30 dias, identificando dias sem registros.");
-        doc.querySelector('#anomaly-panel [data-days="3"]').click();
-        await waitFor(() => doc.getElementById("distribution-verdict").textContent === "Sem veredito");
-        await waitFor(() => doc.getElementById("map-hint").textContent.includes("Sem veredito"));
-        assert(doc.getElementById("distribution-reason").textContent.includes("apenas diagnósticos") &&
-          doc.getElementById("load-status").textContent.includes("não exibidas") &&
-          doc.getElementById("distribution-territory-expected").textContent === "—" &&
-          doc.querySelectorAll("#distribution-daily-values tbody tr").length === 0,
-        "Sem veredito, os valores devem ser identificados e as células ocultadas.");
-        const mapHint = doc.getElementById("map-hint");
-        mapHint.nextElementSibling.click();
-        win.dispatchEvent(new win.Event("resize"));
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        assert(mapHint.hidden, "Um aviso fechado não deve reaparecer ao redesenhar o mapa.");
-        doc.querySelector('#anomaly-panel [data-days="1"]').click();
-        await waitFor(() => doc.getElementById("distribution-verdict").textContent === "Indisponível");
-        assert(doc.getElementById("load-status").textContent.includes("Período ou métricas") &&
-          doc.getElementById("distribution-d").textContent === "—" &&
-          !doc.getElementById("layers-add").disabled,
-        "Dados inválidos devem mostrar erro, limpar métricas e preservar o gerenciador.");
-        win.fetch = originalFetch;
+        await waitFor(() => !doc.getElementById("anomaly-panel").hidden);
+        assert(!doc.getElementById("anomaly-territory-view").hidden &&
+          doc.getElementById("anomaly-hexagon-view").hidden,
+        "No celular, entrar em anomalia deve mostrar somente o painel territorial.");
+        assert(doc.getElementById("territory-statistics").hidden &&
+          !doc.getElementById("anomaly-territory-status").hidden,
+        "O painel antigo deve ficar oculto e o estado do produto atual permanecer visível.");
         result.textContent = "PASS";
       } catch (error) {
         result.textContent = `FAIL: ${error.message}`;

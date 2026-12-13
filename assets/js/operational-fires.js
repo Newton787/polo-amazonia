@@ -1,4 +1,4 @@
-import { fireAgeBand, FIRE_AGE_BANDS } from "./fire-age.js?v=2";
+import { fireAgeBand, fireDisplayAgeBand, FIRE_AGE_BANDS, FIRE_DISPLAY_AGE_BANDS } from "./fire-age.js?v=4";
 import { initEvolucaoFocos } from "./fire-trend.js?v=14";
 import { formatDateTime, getTimeZone, onTimeZoneChange } from "./time-zone.js";
 
@@ -10,6 +10,8 @@ const formatPercent = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1,
 const areaKinds = ["estados", "municipios", "ucs", "tis"];
 const STATE_CROSS_KINDS = areaKinds.filter((kind) => kind !== "estados");
 const ucSpheres = ["Municipal", "Estadual", "Federal"];
+const fireAgeRadiusDegrees = 0.0025 / 2;
+const fireAgeRadius = (zoom) => fireAgeRadiusDegrees * 256 * 2 ** zoom / 360;
 const ucSphereElementIds = {
   Municipal: "uc-sphere-municipal",
   Estadual: "uc-sphere-estadual",
@@ -102,6 +104,26 @@ function monthlyReferenceNote(year) {
 export function initOperationalFires(map, L) {
   const satelliteButtons = [...document.querySelectorAll("[data-fire-satellite]")];
   const visualizationButtons = [...document.querySelectorAll("[data-fire-visualization]")];
+  const ageLegend = $("fire-age-visual-legend");
+  const ageScale = ageLegend.querySelector(".fire-age-scale");
+  for (const element of document.querySelectorAll(".fire-visual-legend-heading p, .fire-kernel-labels, .fire-age-scale")) {
+    element.addEventListener("keydown", (event) => {
+      if (event.target !== element || element.scrollWidth <= element.clientWidth ||
+          (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+      event.preventDefault();
+      element.scrollLeft += event.key === "ArrowRight" ? 120 : -120;
+    });
+  }
+  for (const band of FIRE_DISPLAY_AGE_BANDS) {
+    const item = document.createElement("li");
+    const symbol = document.createElement("i");
+    symbol.style.borderColor = band.color;
+    symbol.setAttribute("aria-hidden", "true");
+    item.setAttribute("aria-label", band.label);
+    item.title = band.label;
+    item.append(symbol, band.legend);
+    ageScale.append(item);
+  }
   const rampStops = kernelColors.map(([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, ${a / 255})`);
   document.querySelector(".fire-kernel-ramp").style.background = `linear-gradient(to right, ${rampStops.join(", ")})`;
   const ucSphereButtons = [...document.querySelectorAll("[data-uc-sphere]")];
@@ -141,7 +163,6 @@ export function initOperationalFires(map, L) {
   let catalog;
   let ucSphereById = new Map();
   let data;
-  let distributionData = null;
   let thermalFeatures = null;
   let priorityFeatures = null;
   let annualData;
@@ -310,8 +331,40 @@ export function initOperationalFires(map, L) {
         return;
       }
       const bounds = this.map.getBounds().pad(0.02);
+      const ageRadius = fireAgeRadius(this.map.getZoom());
       for (const entry of selectedEntries) {
-        if (!visibleBands.has(entry.band) || !bounds.contains([entry.lat, entry.lon])) continue;
+        if (!visibleBands.has(entry.band)) continue;
+        if (visualization === "age") {
+          if (entry.lat < bounds.getSouth() - fireAgeRadiusDegrees || entry.lat > bounds.getNorth() + fireAgeRadiusDegrees ||
+              entry.lon < bounds.getWest() - fireAgeRadiusDegrees || entry.lon > bounds.getEast() + fireAgeRadiusDegrees) continue;
+          const point = this.map.latLngToContainerPoint([entry.lat, entry.lon]);
+          if (point.x + ageRadius < 0 || point.y + ageRadius < 0 ||
+              point.x - ageRadius > size.x || point.y - ageRadius > size.y) continue;
+          context.globalAlpha = 1;
+          context.beginPath();
+          context.strokeStyle = entry.displayBand.color;
+          context.lineWidth = Math.max(0.5, ageRadius * 0.07);
+          context.arc(point.x, point.y, ageRadius, 0, Math.PI * 2);
+          context.stroke();
+          let fontSize = ageRadius * 1.15;
+          if (fontSize >= 5) {
+            context.font = `600 ${fontSize}px sans-serif`;
+            const width = context.measureText(entry.displayBand.symbol).width;
+            if (width > ageRadius * 1.7) fontSize *= ageRadius * 1.7 / width;
+          }
+          if (fontSize >= 5) {
+            context.font = `600 ${fontSize}px sans-serif`;
+            context.textAlign = "center";
+            context.textBaseline = "middle";
+            context.strokeStyle = "#0d1117";
+            context.lineWidth = Math.max(0.75, fontSize * 0.12);
+            context.strokeText(entry.displayBand.symbol, point.x, point.y);
+            context.fillStyle = entry.displayBand.color;
+            context.fillText(entry.displayBand.symbol, point.x, point.y);
+          }
+          continue;
+        }
+        if (!bounds.contains([entry.lat, entry.lon])) continue;
         const point = this.map.latLngToContainerPoint([entry.lat, entry.lon]);
         context.beginPath();
         context.arc(point.x, point.y, 3, 0, Math.PI * 2);
@@ -366,6 +419,7 @@ export function initOperationalFires(map, L) {
 
   for (const button of visualizationButtons) {
     button.addEventListener("click", () => {
+      const enteringAge = visualization !== "age" && button.dataset.fireVisualization === "age";
       visualization = button.dataset.fireVisualization;
       for (const item of visualizationButtons) {
         const active = item === button;
@@ -373,20 +427,28 @@ export function initOperationalFires(map, L) {
         item.setAttribute("aria-pressed", String(active));
       }
       $("fire-kernel-legend").hidden = visualization !== "kernel";
-      $("fire-legend-title").textContent = visualization === "kernel"
-        ? "FILTRAR DETECÇÕES POR IDADE" : "IDADE DA DETECÇÃO · FAIXAS EXCLUSIVAS";
+      ageLegend.hidden = visualization !== "age";
+      $("fire-point-legend").hidden = visualization !== "points";
       map.closePopup();
+      if (enteringAge) {
+        for (const band of FIRE_AGE_BANDS.slice(0, 5)) selectedBands.add(band.key);
+        updatePeriodSelection();
+      }
       if (map.hasLayer(fireLayer)) fireLayer.schedule();
     });
   }
 
   function showPoint(point) {
-    if (mode !== "fires" || visualization !== "points" || !analysisVisible || !data) return false;
+    if (mode !== "fires" || visualization === "kernel" || !analysisVisible || !data) return false;
     const bounds = map.getBounds().pad(0.02);
     let best;
-    let distance = 8;
+    let distance = visualization === "age" ? Math.max(8, fireAgeRadius(map.getZoom())) : 8;
     for (const entry of selectedEntries) {
-      if (!visibleBands.has(entry.band) || !bounds.contains([entry.lat, entry.lon])) continue;
+      if (!visibleBands.has(entry.band)) continue;
+      if (visualization === "age") {
+        if (entry.lat < bounds.getSouth() - fireAgeRadiusDegrees || entry.lat > bounds.getNorth() + fireAgeRadiusDegrees ||
+            entry.lon < bounds.getWest() - fireAgeRadiusDegrees || entry.lon > bounds.getEast() + fireAgeRadiusDegrees) continue;
+      } else if (!bounds.contains([entry.lat, entry.lon])) continue;
       const projected = map.latLngToContainerPoint([entry.lat, entry.lon]);
       const next = projected.distanceTo(point);
       if (next <= distance) { best = entry; distance = next; }
@@ -667,7 +729,7 @@ export function initOperationalFires(map, L) {
   function renderTerritory(counts, selectedCount, sensorCounts, thermalCounts = null) {
     const available = mode === "thermal" ? thermalFeatures !== null :
       mode === "priority" ? priorityFeatures !== null :
-      mode === "anomaly" ? distributionData !== null : Boolean(data);
+      mode === "anomaly" ? false : Boolean(data);
     $("territory-total").textContent = data || !selectedBands.size ? formatNumber.format(selectedEntries.length) : "—";
     for (const sensor of ["NOAA-20", "NOAA-21"]) {
       const selected = satellite === "ambos" || satellite === sensor;
@@ -686,7 +748,7 @@ export function initOperationalFires(map, L) {
     $("map-place").textContent = nestedName || (browseKind ? categoryNames[browseKind] : selection.mapName);
     const description = mode === "fires" ? "Focos de calor · limites simplificados" :
       mode === "thermal" ? "Anomalia térmica · GOES-19" :
-        mode === "priority" ? "Áreas prioritárias · experimental" : "Distribuição experimental · região inteira";
+        mode === "priority" ? "Áreas prioritárias · experimental" : "Anomalia local · comparação histórica";
     $("map-description").textContent = description;
     $("mobile-map-description").textContent = description;
     const list = $("territory-list");
@@ -1172,7 +1234,7 @@ export function initOperationalFires(map, L) {
     const stateScope = parentStateScope || (browseKind && selection.kind === "estados" ? selection.ids : null);
     const nestedKind = browseKind || (parentStateScope ? selection.kind : null);
     selectedEntries = [];
-    if (data) {
+    if (data && mode !== "anomaly") {
       for (const entry of data.entries) {
         if (satellite !== "ambos" && entry.properties.satellite !== satellite) continue;
         if (!selectedBands.has(entry.band)) continue;
@@ -1197,24 +1259,12 @@ export function initOperationalFires(map, L) {
         sensorCounts[entry.properties.satellite] += 1;
       }
       selectedEntries.sort((a, b) => a.timestamp - b.timestamp);
-      renderFireStatus();
+      if (mode === "fires") renderFireStatus();
     }
     let rankingCounts = counts;
     let rankingTotal = selectedEntries.length;
     let thermalCounts = null;
-    if (mode === "anomaly") {
-      rankingCounts = Object.fromEntries(areaKinds.map((kind) => [kind, new Map()]));
-      rankingTotal = 0;
-      for (const group of distributionData?.territorial.grupos || []) {
-        if (!matchesSelection(group.areas)) continue;
-        rankingTotal += group.atual;
-        for (const kind of areaKinds) {
-          for (const id of group.areas[kind]) {
-            rankingCounts[kind].set(id, (rankingCounts[kind].get(id) || 0) + group.atual);
-          }
-        }
-      }
-    } else if (mode === "thermal") {
+    if (mode === "thermal") {
       rankingCounts = Object.fromEntries(areaKinds.map((kind) => [kind, new Map()]));
       thermalCounts = Object.fromEntries(areaKinds.map((kind) => [kind, new Map()]));
       rankingTotal = 0;
@@ -1242,9 +1292,11 @@ export function initOperationalFires(map, L) {
       }
     }
     renderTerritory(rankingCounts, rankingTotal, sensorCounts, thermalCounts);
-    renderPeriodCounts();
-    renderTrend();
-    renderAnnual();
+    if (mode === "fires") {
+      renderPeriodCounts();
+      renderTrend();
+      renderAnnual();
+    }
     if (map.hasLayer(fireLayer)) fireLayer.schedule();
     for (const listener of selectionListeners) listener();
   }
@@ -1648,7 +1700,8 @@ export function initOperationalFires(map, L) {
             coords.some((value) => !Number.isFinite(value)) || !["NOAA-20", "NOAA-21"].includes(p?.satellite) ||
             !p.areas || areaKinds.some((kind) => !Array.isArray(p.areas[kind])) ||
             timestamp <= Date.parse(next.metadata.start_utc_exclusive)) throw new Error("Registro de foco inválido.");
-        return { lon: coords[0], lat: coords[1], timestamp, band: fireAgeBand(timestamp, end), properties: p };
+        return { lon: coords[0], lat: coords[1], timestamp, band: fireAgeBand(timestamp, end),
+          displayBand: fireDisplayAgeBand(timestamp, end), properties: p };
       });
       data = { metadata: next.metadata, entries };
       render();
@@ -1659,13 +1712,12 @@ export function initOperationalFires(map, L) {
     }
   }
 
-  for (const button of periodButtons) button.addEventListener("click", () => {
-    const band = button.dataset.fireWindow;
-    if (selectedBands.has(band)) selectedBands.delete(band);
-    else selectedBands.add(band);
-    const active = selectedBands.has(band);
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-pressed", String(active));
+  function updatePeriodSelection() {
+    for (const button of periodButtons) {
+      const active = selectedBands.has(button.dataset.fireWindow);
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
     const nextWindow = [...FIRE_AGE_BANDS].reverse().find((item) => selectedBands.has(item.key))?.key;
     if (!nextWindow) {
       if (request) request.abort();
@@ -1680,6 +1732,12 @@ export function initOperationalFires(map, L) {
     } else {
       render();
     }
+  }
+  for (const button of periodButtons) button.addEventListener("click", () => {
+    const band = button.dataset.fireWindow;
+    if (selectedBands.has(band)) selectedBands.delete(band);
+    else selectedBands.add(band);
+    updatePeriodSelection();
   });
   for (const button of satelliteButtons) button.addEventListener("click", () => {
     satellite = button.dataset.fireSatellite;
@@ -1739,6 +1797,32 @@ export function initOperationalFires(map, L) {
       selectionListeners.add(listener);
       return () => selectionListeners.delete(listener);
     },
+    getTerritorySelection() {
+      const stateScope = activeStateScope();
+      return {
+        kind: selection.kind,
+        ids: [...selection.ids],
+        name: selection.name,
+        stateScope: stateScope ? [...stateScope] : null,
+      };
+    },
+    selectTerritory(kind, id) {
+      if (kind === "amazonia") {
+        selectAmazonia(true);
+        return true;
+      }
+      if (!areaKinds.includes(kind) || !catalog?.[kind]?.some((item) => item.id === id)) {
+        const message = "Território não encontrado no catálogo.";
+        territoryStatus.textContent = message;
+        territoryStatus.classList.add("error");
+        reportNavigationError(message);
+        return false;
+      }
+      if (kind === "estados") selectState(id, true);
+      else if (kind === "municipios") selectMunicipality(id, true);
+      else selectAreaFromInteraction(kind, id, false);
+      return true;
+    },
     matchesSelection,
     isPriorityMode() {
       return mode === "priority";
@@ -1749,10 +1833,6 @@ export function initOperationalFires(map, L) {
     setPriorityFeatures(features) {
       priorityFeatures = features;
       if (mode === "priority") render();
-    },
-    setDistributionData(value) {
-      distributionData = value;
-      if (mode === "anomaly") render();
     },
     setThermalFeatures(features) {
       thermalFeatures = features;

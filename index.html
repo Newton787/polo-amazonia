@@ -9,7 +9,7 @@
   <link rel="icon" href="./assets/img/polo-amazonia-icon.png?v=2" type="image/png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-  <link rel="stylesheet" href="./assets/css/style.css?v=154">
+  <link rel="stylesheet" href="./assets/css/style.css?v=165">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.12.1/proj4.js"
@@ -17,7 +17,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"
     integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
   <script defer src="./assets/js/welcome.js?v=1"></script>
-  <script type="module" src="./assets/js/map.js?v=164"></script>
+  <script type="module" src="./assets/js/map.js?v=184"></script>
 </head>
 <body>
   <header class="topbar">
@@ -107,26 +107,39 @@
           <div id="map-legend-tabs" class="map-legend-tabs" role="tablist" aria-label="Legendas das camadas" hidden></div>
           <div id="map-legend-content" role="tabpanel" aria-label="Legenda da inteligência territorial">
             <div id="territorial-map-legends">
-              <section id="fire-map-legend" class="fire-map-legend" aria-labelledby="fire-legend-heading">
+              <section id="fire-map-legend" class="fire-map-legend" aria-label="Legenda dos focos de calor">
                 <div id="fire-kernel-legend" class="fire-kernel-legend" hidden>
-                  <span>Intensidade relativa do kernel · raio de 0,2°</span>
-                  <div class="fire-kernel-ramp" aria-hidden="true"></div>
-                  <div class="fire-kernel-labels"><span>Baixa</span><span>1.000 ou mais</span></div>
-                  <p>Kernel quártico, valores somados por foco; intensidades baixas podem ser pouco visíveis. Ausência de cor não indica ausência de focos. Não representa área queimada. A resolução e a aparência podem diferir do QGIS.</p>
+                  <div class="fire-visual-legend-heading">
+                    <h2>KERNEL · RAIO DE 0,2°</h2>
+                    <p tabindex="0">Ausência de cor não indica ausência de focos. Não representa área queimada. Kernel quártico, valores somados por foco; intensidades baixas podem ser pouco visíveis. A resolução e a aparência podem diferir do QGIS. Filtre as faixas em Camadas ativas.</p><span aria-hidden="true">↔</span>
+                  </div>
+                  <div class="fire-kernel-labels" tabindex="0" aria-label="Intensidade relativa do kernel, de baixa a 1.000 ou mais">
+                    <span>Baixa</span><div class="fire-kernel-ramp" aria-hidden="true"></div><span>1.000 ou mais</span>
+                  </div>
                 </div>
-                <h2 id="fire-legend-heading"><span id="fire-legend-title">IDADE DA DETECÇÃO · FAIXAS EXCLUSIVAS</span><span class="legend-scroll-hint" aria-hidden="true">Deslize →</span></h2>
-                <ul class="fire-legend" tabindex="0" aria-label="Faixas de idade da detecção. Ative ou desative cada faixa; deslize ou use as setas para visualizar todas.">
-                  <li><button type="button" data-fire-band="6h" aria-pressed="true"><i class="age-6h" aria-hidden="true"></i>Menos de 6h</button></li><li><button type="button" data-fire-band="12h" aria-pressed="true"><i class="age-12h" aria-hidden="true"></i>6h a menos de 12h</button></li>
-                  <li><button type="button" data-fire-band="24h" aria-pressed="true"><i class="age-24h" aria-hidden="true"></i>12h a menos de 24h</button></li><li><button type="button" data-fire-band="3d" aria-pressed="true"><i class="age-3d" aria-hidden="true"></i>1d a menos de 3d</button></li>
-                  <li><button type="button" data-fire-band="7d" aria-pressed="true"><i class="age-7d" aria-hidden="true"></i>3d a menos de 7d</button></li><li><button type="button" data-fire-band="15d" aria-pressed="true"><i class="age-15d" aria-hidden="true"></i>7d a menos de 15d</button></li>
-                  <li><button type="button" data-fire-band="30d" aria-pressed="true"><i class="age-30d" aria-hidden="true"></i>15d a menos de 30d</button></li><li><button type="button" data-fire-band="90d" aria-pressed="true"><i class="age-90d" aria-hidden="true"></i>30d a menos de 90d</button></li>
-                </ul>
+                <div id="fire-age-visual-legend" class="fire-age-visual-legend" hidden>
+                  <div class="fire-visual-legend-heading">
+                    <h2>IDADE DOS FOCOS · AROS</h2>
+                    <p tabindex="0">Aro ilustrativo; não representa área queimada. Idade em relação à última atualização disponível. Filtre as faixas em Camadas ativas.</p><span aria-hidden="true">↔</span>
+                  </div>
+                  <ul class="fire-legend fire-age-scale" tabindex="0" aria-label="Cores dos aros por idade do foco. Deslize ou use as setas para visualizar todas."></ul>
+                </div>
+                <div id="fire-point-legend">
+                  <h2 id="fire-legend-heading"><span id="fire-legend-title">IDADE DA DETECÇÃO · FAIXAS EXCLUSIVAS</span><span class="legend-scroll-hint" aria-hidden="true">Deslize →</span></h2>
+                  <ul class="fire-legend" tabindex="0" aria-label="Faixas de idade da detecção. Ative ou desative cada faixa; deslize ou use as setas para visualizar todas.">
+                    <li><button type="button" data-fire-band="6h" aria-pressed="true"><i class="age-6h" aria-hidden="true"></i>Menos de 6h</button></li><li><button type="button" data-fire-band="12h" aria-pressed="true"><i class="age-12h" aria-hidden="true"></i>6h a menos de 12h</button></li>
+                    <li><button type="button" data-fire-band="24h" aria-pressed="true"><i class="age-24h" aria-hidden="true"></i>12h a menos de 24h</button></li><li><button type="button" data-fire-band="3d" aria-pressed="true"><i class="age-3d" aria-hidden="true"></i>1d a menos de 3d</button></li>
+                    <li><button type="button" data-fire-band="7d" aria-pressed="true"><i class="age-7d" aria-hidden="true"></i>3d a menos de 7d</button></li><li><button type="button" data-fire-band="15d" aria-pressed="true"><i class="age-15d" aria-hidden="true"></i>7d a menos de 15d</button></li>
+                    <li><button type="button" data-fire-band="30d" aria-pressed="true"><i class="age-30d" aria-hidden="true"></i>15d a menos de 30d</button></li><li><button type="button" data-fire-band="90d" aria-pressed="true"><i class="age-90d" aria-hidden="true"></i>30d a menos de 90d</button></li>
+                  </ul>
+                </div>
               </section>
-              <section id="anomaly-map-legend" class="fire-map-legend map-legend-inline anomaly-map-legend" tabindex="0" aria-label="Legenda experimental da distribuição de focos. Deslize ou use as setas para visualizar toda a legenda." hidden>
-                <h2>DISTRIBUIÇÃO EXPERIMENTAL · CÉLULAS DE 50 KM</h2>
-                <span><i class="distribution-highlight"></i> Excesso destacado</span>
-                <span><i class="distribution-other"></i> Demais células</span>
-                <span class="map-legend-note">Ausência de cor não indica ausência de fogo. Sem veredito, o mapa não apresenta células.</span>
+              <section id="anomaly-map-legend" class="fire-map-legend map-legend-inline anomaly-map-legend" tabindex="0" aria-label="Legenda da comparação local de focos. Deslize ou use as setas para visualizar toda a legenda." hidden>
+                <h2>COMPARAÇÃO LOCAL · CÉLULAS DE 50 KM <span class="map-legend-note">Ausência de cor não indica ausência de fogo. Resultado exploratório, não mede área queimada.</span></h2>
+                <span><i class="distribution-highlight"></i> Em anomalia</span>
+                <span><i class="distribution-record"></i> Recorde</span>
+                <span><i class="distribution-other"></i> Normal</span>
+                <span><i class="distribution-insufficient"></i> Sem histórico suficiente</span>
               </section>
               <section id="thermal-map-legend" class="fire-map-legend map-legend-inline thermal-map-legend" tabindex="0" aria-label="Legenda de anomalia térmica. Deslize ou use as setas para visualizar toda a legenda." hidden>
                 <h2>ANOMALIA TÉRMICA · GOES-19</h2>
@@ -336,6 +349,7 @@
             <div class="territory-metrics fire-visualization" role="group" aria-label="Visualização dos focos">
               <button type="button" class="territory-metric active" data-fire-visualization="points" aria-pressed="true"><span>Visualizar focos de calor</span></button>
               <button type="button" class="territory-metric" data-fire-visualization="kernel" aria-pressed="false"><span>Visualizar kernel</span></button>
+              <button type="button" class="territory-metric" data-fire-visualization="age" aria-pressed="false"><span>Idade dos focos</span></button>
             </div>
           </section>
           <section id="uc-sphere-section" class="uc-sphere-section" aria-label="Focos por esfera das unidades de conservação" hidden>
@@ -424,11 +438,6 @@
               <p>Cada agrupamento é contado uma vez pelo ponto da sua última detecção. Em áreas sobrepostas, uma anomalia pode aparecer em mais de um território, mas é contada uma só vez no total da seleção.</p>
               <p>Shift + clique em um limite adiciona áreas do mesmo tipo; o menu territorial também permite seleção múltipla. A seta à esquerda da linha retorna ao nível anterior.</p>
             </details>
-            <details id="distribution-territory-info" class="fire-info" hidden>
-              <summary>Sobre as estatísticas territoriais</summary>
-              <p>O ranking conta focos da série de referência atribuídos pelo centro da grade de 5 km. Os valores individuais podem se sobrepor; na seleção múltipla, cada célula fina é contada uma vez.</p>
-              <p>As células destacadas e o veredito são regionais, não uma classificação do território selecionado.</p>
-            </details>
             <details id="priority-territory-info" class="fire-info" hidden>
               <summary>Sobre as áreas por território</summary>
               <p>Conta os envoltórios prioritários que intersectam cada território, inclusive na borda. A mesma área pode aparecer em vários territórios; no total da seleção é contada apenas uma vez.</p>
@@ -460,11 +469,12 @@
           </section>
         </div>
         <div id="anomaly-panel" hidden>
-        <p class="intro">Distribuição espacial experimental dos focos nos nove estados integrais, incluindo todo o Maranhão. A seleção territorial detalha o resultado regional, sem recalcular o veredito. Não mede área queimada ou risco.</p>
-        <p class="fire-info"><strong>Resultado exploratório:</strong> sensível à escala e aos satélites; não use isoladamente para decisões operacionais.</p>
-
         <section class="control-section" aria-labelledby="period-heading">
-          <div class="section-title"><h2 id="period-heading">PERÍODO DE ANÁLISE</h2><span>DIAS COMPLETOS</span></div>
+          <div class="section-title"><h2 id="period-heading">PERÍODO DE ANÁLISE</h2><span>JANELA LOCAL</span></div>
+          <div class="periods" role="group" aria-label="Modo temporal">
+            <button type="button" data-local-mode="completo" class="active" aria-pressed="true">Último dia completo</button>
+            <button type="button" data-local-mode="parcial" aria-pressed="false">Hoje (preliminar)</button>
+          </div>
           <div class="periods" role="group" aria-label="Selecionar período">
             <button type="button" data-days="1" aria-pressed="false">1d</button>
             <button type="button" data-days="3" aria-pressed="false">3d</button>
@@ -473,63 +483,117 @@
             <button type="button" data-days="30" aria-pressed="false">30d</button>
           </div>
           <div class="period-summary"><span>LIMITES DAS JANELAS DIÁRIAS</span><strong id="period-label">Carregando…</strong></div>
-          <p id="load-status" class="status-message" role="status" aria-live="polite">Carregando dados do INPE…</p>
         </section>
 
-        <section class="control-section" aria-labelledby="distribution-heading">
-          <div class="section-title"><h2 id="distribution-heading">DISTRIBUIÇÃO ESPACIAL</h2><span>EXPERIMENTAL</span></div>
-          <div class="metrics">
-            <div><span>RESULTADO</span><strong id="distribution-verdict">Aguardando…</strong></div>
-            <div><span>D AJUSTADO</span><strong id="distribution-d">—</strong></div>
-            <div><span>D BRUTO</span><strong id="distribution-raw">—</strong></div>
-            <div><span>POSIÇÃO HISTÓRICA</span><strong id="distribution-rank">—</strong></div>
+        <section id="anomaly-territory-view" class="control-section" aria-labelledby="anomaly-territory-heading">
+          <div class="section-title">
+            <h2 id="anomaly-territory-heading">TERRITÓRIO</h2>
+            <span id="anomaly-territory-name">Amazônia Legal</span>
           </div>
-          <p id="distribution-reason" class="fire-info" role="status"></p>
-          <p class="fire-info">D é uma distância entre distribuições, não o percentual de focos anormais. A posição compara D com os anos anteriores e não é uma probabilidade.</p>
-        </section>
-
-        <section class="control-section" aria-labelledby="distribution-territory-heading">
-          <div class="section-title"><h2 id="distribution-territory-heading">DETALHE TERRITORIAL</h2><span>RESULTADO REGIONAL</span></div>
-          <p id="distribution-territory-status" class="status-message" role="status">Aguardando dados…</p>
-          <div class="metrics">
-            <div><span>FOCOS NO PERÍODO</span><strong id="distribution-territory-current">—</strong></div>
-            <div><span>ESPERADOS REGIONAIS</span><strong id="distribution-territory-expected">—</strong></div>
-            <div><span>DIFERENÇA</span><strong id="distribution-territory-difference">—</strong></div>
-            <div><span>FOCOS EM CÉLULAS DESTACADAS</span><strong id="distribution-territory-highlighted">—</strong></div>
-            <div><span>CÉLULAS DESTACADAS</span><strong id="distribution-territory-cells">—</strong></div>
-            <div><span>MANCHAS REGIONAIS</span><strong id="distribution-territory-spots">—</strong></div>
-          </div>
-          <p class="fire-info">O esperado distribui o total regional atual segundo as proporções históricas; não é média histórica de focos nem veredito local. A atribuição usa centros da grade de 5 km, não pontos originais; centros podem cair fora dos limites. Células de 50 km cruzam territórios, e UCs e TIs podem se sobrepor.</p>
-        </section>
-
-        <section class="control-section" aria-labelledby="distribution-daily-heading">
-          <div class="section-title"><h2 id="distribution-daily-heading">EVOLUÇÃO DIÁRIA</h2><span>30 DIAS</span></div>
-          <p id="distribution-daily-status" class="status-message" role="status">Aguardando dados…</p>
-          <p class="fire-info">Focos nas células destacadas pela janela regional selecionada. A mesma seleção de células é aplicada aos 30 dias; mudar a janela pode alterar toda a série.</p>
-          <details class="trend-details"><summary>Ver valores diários</summary><div id="distribution-daily-values"></div></details>
-        </section>
-
-        <section class="control-section details" aria-labelledby="detail-heading">
-          <div class="section-title"><h2 id="detail-heading">DETALHE DA CÉLULA</h2><span>SELEÇÃO NO MAPA</span></div>
-          <p id="selection-empty" class="subtle">Selecione uma célula colorida no mapa.</p>
-          <div id="selection" hidden>
-            <div class="hex-id">CÉLULA <strong id="hex-id"></strong></div>
-            <div class="metrics">
-              <div><span>FOCOS NO PERÍODO</span><strong id="metric-current"></strong></div>
-              <div><span>ESPERADOS NA DISTRIBUIÇÃO</span><strong id="metric-mean"></strong></div>
-              <div><span>EXCESSO</span><strong id="metric-difference"></strong></div>
-              <div><span>CLASSE</span><strong id="metric-percent"></strong></div>
+          <p id="anomaly-territory-status" class="status-message" role="status" aria-live="polite">Carregando dados territoriais…</p>
+          <div id="anomaly-territory-content" hidden>
+            <div class="anomaly-summary">
+              <div class="anomaly-summary-main">
+                <span>HEXÁGONOS EM ANOMALIA</span>
+                <strong id="anomaly-territory-anomalies">—</strong>
+                <small id="anomaly-territory-analyzed">— células analisadas</small>
+              </div>
+              <div class="anomaly-summary-secondary">
+                <span><strong id="anomaly-territory-records">—</strong> recordes</span>
+                <span><strong id="anomaly-territory-areas">—</strong> áreas (3+ células)</span>
+              </div>
             </div>
+            <p id="anomaly-territory-overlap-note" class="subtle" hidden></p>
+            <section class="anomaly-subsection" aria-labelledby="anomaly-where-heading">
+              <div class="section-title">
+                <h3 id="anomaly-where-heading">ONDE ESTÃO</h3>
+                <span id="anomaly-where-kind"></span>
+              </div>
+              <p id="anomaly-where-status" class="status-message" role="status"></p>
+              <div id="anomaly-where-list" class="anomaly-ranking"></div>
+              <details id="anomaly-where-more" class="trend-details" hidden>
+                <summary id="anomaly-where-more-label">Ver todos</summary>
+                <div id="anomaly-where-extra" class="anomaly-ranking"></div>
+              </details>
+            </section>
+            <section id="anomaly-major-section" class="anomaly-subsection" aria-labelledby="anomaly-major-heading">
+              <div class="section-title">
+                <h3 id="anomaly-major-heading">MAIORES ANOMALIAS</h3>
+                <span>FOCOS / LIMITE</span>
+              </div>
+              <div id="anomaly-major-list" class="anomaly-ranking"></div>
+            </section>
+            <details id="anomaly-areas-details" class="trend-details" hidden>
+              <summary id="anomaly-areas-label">Ver áreas</summary>
+              <div id="anomaly-areas-list" class="anomaly-ranking"></div>
+            </details>
+          </div>
+          <details class="fire-info">
+            <summary>Sobre os dados</summary>
+            <p>Uma célula entra no território quando contém pelo menos um foco atual atribuído pelas coordenadas originais. Uma célula pode intersectar mais de um território; por isso, somas entre municípios podem ultrapassar o total regional. O total regional conta cada célula uma única vez.</p>
+            <p>As áreas agrupam células em anomalia que compartilham lados; uma área precisa ter ao menos três células. A análise compara contagens diárias das 10h às 22h (Manaus) com os anos válidos disponíveis. Sensores e cobertura variam; ausência de detecção não comprova ausência de fogo.</p>
+          </details>
+        </section>
+
+        <section id="anomaly-hexagon-view" class="control-section" aria-labelledby="anomaly-hexagon-heading" hidden>
+          <button type="button" id="anomaly-hexagon-back" class="thermal-trend-back">‹ Voltar ao território</button>
+          <div class="section-title">
+            <h2 id="anomaly-hexagon-heading">HEXÁGONO</h2>
+            <span id="anomaly-hexagon-period"></span>
+          </div>
+          <p id="anomaly-hexagon-status" class="status-message" role="status" aria-live="polite">Selecione uma célula colorida no mapa.</p>
+          <div id="anomaly-hexagon-content" hidden>
+            <div class="hex-id">CÉLULA <strong id="anomaly-hexagon-id"></strong></div>
+            <div class="anomaly-hex-verdict">
+              <strong id="anomaly-hexagon-verdict"></strong>
+              <span id="anomaly-hexagon-territory-count"></span>
+            </div>
+            <div class="metrics anomaly-hex-metrics">
+              <div><span>FOCOS ATUAIS</span><strong id="anomaly-hexagon-current">—</strong></div>
+              <div><span>LIMITE</span><strong id="anomaly-hexagon-limit">—</strong></div>
+              <div><span>MEDIANA</span><strong id="anomaly-hexagon-median">—</strong></div>
+            </div>
+            <p id="anomaly-hexagon-explanation" class="status-message" role="status"></p>
+            <section class="anomaly-subsection" aria-labelledby="anomaly-annual-heading">
+              <div class="section-title">
+                <h3 id="anomaly-annual-heading">MESMO PERÍODO EM CADA ANO</h3>
+                <span>CONTAGEM / LIMITE</span>
+              </div>
+              <div class="trend-legend anomaly-chart-legend">
+                <span><i class="trend-daily"></i>Focos</span>
+                <span><i class="trend-mean"></i>Limite</span>
+                <span><i class="anomaly-median-legend"></i>Mediana</span>
+              </div>
+              <div class="trend-visual anomaly-chart-visual">
+                <canvas id="anomaly-annual-chart" class="trend-chart" role="img" aria-label="Contagem de focos por ano, limite e mediana"></canvas>
+              </div>
+              <p id="anomaly-annual-chart-error" class="status-message error" role="status" hidden></p>
+              <details class="trend-details">
+                <summary>Ver valores anuais</summary>
+                <div id="anomaly-annual-values"></div>
+              </details>
+            </section>
+            <section class="anomaly-subsection" aria-labelledby="anomaly-daily-heading">
+              <div class="section-title">
+                <h3 id="anomaly-daily-heading">ÚLTIMOS 30 DIAS</h3>
+                <span>SOMA MÓVEL / LIMITE</span>
+              </div>
+              <div class="trend-legend anomaly-chart-legend">
+                <span><i class="trend-daily"></i>Focos</span>
+                <span><i class="trend-mean"></i>Limite</span>
+              </div>
+              <div class="trend-visual anomaly-chart-visual">
+                <canvas id="anomaly-daily-chart" class="trend-chart" role="img" aria-label="Soma móvel de focos e limite calculado para cada data"></canvas>
+              </div>
+              <p id="anomaly-daily-chart-error" class="status-message error" role="status" hidden></p>
+              <details class="trend-details">
+                <summary>Ver valores diários</summary>
+                <div id="anomaly-daily-values"></div>
+              </details>
+            </section>
           </div>
         </section>
 
-        <section class="method">
-          <div class="method-title">SOBRE OS DADOS</div>
-          <p><strong id="baseline-label">Referência histórica</strong><br><span id="sensor-label">NPP-375 e NOAA-20</span></p>
-          <p id="distribution-years">Anos usados e excluídos: aguardando dados.</p>
-          <p>INPE BDQueimadas · janelas diárias das 10h às 22h em Manaus; não são 24 horas contínuas. A cobertura declarada não comprova disponibilidade diária do sensor.</p>
-          <p>Células de aproximadamente 50 km de ponta a ponta. NPP-375 até 2019 e NOAA-20 desde 2020 possuem observações diferentes. A localização, a escala, a janela e a referência podem alterar o resultado. Dias zerados são suspeitos, mas não comprovam falha nem ausência de fogo.</p>
-        </section>
         </div>
       </div>
       </div>

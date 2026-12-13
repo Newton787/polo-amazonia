@@ -160,20 +160,25 @@ def test_territorial_reference_and_overlaps_use_fine_centers(tmp_path):
             {field: ["A", "B"]}, geometry=[around_a, around_both], crs="EPSG:5880"
         ).to_file(path, layer=layer, driver="GPKG")
     counts = {(2026, *a): 200, (2026, *b): 300,
-              (2025, *a): 100, (2025, *b): 900}
+              (2025, *a): 100, (2025, *b): 900, (2024, *b): 500,
+              (2023, *a): 100}
     daily = {(29, *a): 200, (29, *b): 300, (0, *a): 3}
-    summary = {"anos_validos": [2025], "totais_por_ano": {"2026": 500, "2025": 1000},
+    summary = {"anos_validos": [2025, 2024],
+               "totais_por_ano": {"2026": 500, "2025": 1000, "2024": 500, "2023": 100},
                "periodo": {"fim": "2026-06-03"}}
     groups = territorial_groups(counts, daily, summary, [coarse_cell(*a, 25000)],
                                 [True], path, 25000)
     assert len(groups) == 2
     overlap = next(group for group in groups if group["areas"]["ucs"] == ("A", "B"))
     assert overlap["atual"] == 200
-    assert overlap["esperado"] == pytest.approx(50)
+    assert overlap["esperado"] == pytest.approx(25)
+    assert overlap["historico"] == [100, 0]
     assert overlap["diarios"][0] == 3 and overlap["diarios"][29] == 200
     assert all(group["destacada"] for group in groups)
     assert sum(group["atual"] for group in groups) == 500
     assert sum(group["esperado"] for group in groups) == pytest.approx(500)
+    assert sum(group["historico"][0] for group in groups) == 1000
+    assert sum(group["historico"][1] for group in groups) == 500
     summary["anos_validos"] = []
     assert all(group["esperado"] is None for group in territorial_groups(
         counts, daily, summary, [coarse_cell(*a, 25000)], [False], path, 25000

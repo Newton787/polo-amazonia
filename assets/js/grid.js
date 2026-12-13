@@ -11,8 +11,10 @@ export const ANOMALY_LEGEND = [
 ];
 
 export const DISTRIBUTION_LEGEND = [
-  { color: "#e2a04b", label: "Excesso destacado" },
-  { color: "#94a3b8", label: "Demais células" },
+  { color: "#e2a04b", label: "Em anomalia" },
+  { color: "#df654d", label: "Recorde" },
+  { color: "#94a3b8", label: "Normal" },
+  { color: "#65717d", label: "Sem histórico suficiente" },
 ];
 
 export function hexCenter(q, r, side = HEX_SIDE_M) {

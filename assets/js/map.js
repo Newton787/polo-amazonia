@@ -1,9 +1,9 @@
-import { DISTRIBUTION_LEGEND, hexAt, hexCenter, hexVertices } from "./grid.js?v=3";
+import { DISTRIBUTION_LEGEND, hexAt, hexCenter, hexVertices } from "./grid.js?v=6";
 import { prioritizeHexClicks } from "./anomaly-interaction.js";
-import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=58";
-import { initThermalAnomaly } from "./thermal-anomaly.js?v=27";
-import { formatDateTime, getTimeZone, initTimeZone, onTimeZoneChange, wallTimeToInstant } from "./time-zone.js";
-import { initLayersManager } from "./layers-manager.js?v=55";
+import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=68";
+import { initThermalAnomaly } from "./thermal-anomaly.js?v=33";
+import { initTimeZone } from "./time-zone.js";
+import { initLayersManager } from "./layers-manager.js?v=59";
 import { SOUTH_AMERICA_BOUNDS } from "./wind-layer.js?v=4";
 import { initLocationControl } from "./location-control.js?v=1";
 import { initGeoPdfExport } from "./geopdf.js?v=4";
@@ -11,11 +11,17 @@ import { initPriorityAreas } from "./priority-areas.js?v=15";
 
 const $ = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
-const signed = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1, signDisplay: "exceptZero" });
 const buttons = [...document.querySelectorAll("[data-days]")];
 let activeRequest;
 let dismissedMapHint = null;
 let tileWarningDismissed = false;
+
+document.getElementById("sim-control")?.remove();
+const currentUrl = new URL(window.location.href);
+if (currentUrl.searchParams.has("sim")) {
+  currentUrl.searchParams.delete("sim");
+  window.history.replaceState(window.history.state, "", `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+}
 
 document.querySelectorAll(".map-alert-close").forEach((button) => {
   button.addEventListener("click", () => {
@@ -369,39 +375,6 @@ function formatDate(value) {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
-function validateData(data, days) {
-  const summary = data?.resumo;
-  const period = summary?.periodo;
-  if (!summary || !period || !Array.isArray(data.celulas) ||
-      !["tipica", "pouco_comum", "atipica", "sem_veredito"].includes(summary.veredito) ||
-      !Array.isArray(summary.anos_validos) || !summary.anos_validos.every(Number.isInteger) ||
-      !Number.isInteger(summary.n) || summary.n !== summary.anos_validos.length ||
-      !summary.anos_excluidos || typeof summary.anos_excluidos !== "object" ||
-      !Array.isArray(summary.motivos_sem_veredito) ||
-      !summary.dias_sem_focos_no_territorio || !summary.totais_por_ano ||
-      summary.recorte !== null || summary.parametros?.cell_side_m !== 25000 ||
-      summary.parametros?.min_total !== 500 || summary.parametros?.min_excess !== 50 ||
-      period.timezone !== "America/Manaus" || period.janela !== "10:00-22:00") {
-    throw new Error("Formato dos dados de distribuição inválido.");
-  }
-  formatDate(period.inicio);
-  formatDate(period.fim);
-  const start = Date.parse(`${period.inicio}T00:00:00Z`);
-  const end = Date.parse(`${period.fim}T00:00:00Z`);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || (end - start) / 86400000 !== days - 1 ||
-      ![summary.d, summary.d_bruto].every((value) => value === null || (Number.isFinite(value) && value >= 0 && value <= 1 + 1e-9)) ||
-      !(summary.k === null || (Number.isInteger(summary.k) && summary.k >= 0 && summary.k <= summary.n))) {
-    throw new Error("Período ou métricas de distribuição inválidos.");
-  }
-  if (summary.veredito !== "sem_veredito" &&
-      (summary.d === null || summary.k === null || summary.n < 5 || summary.motivos_sem_veredito.length)) {
-    throw new Error("Veredito incompatível com a qualidade dos dados.");
-  }
-  if (summary.veredito === "sem_veredito" && !summary.motivos_sem_veredito.length) {
-    throw new Error("Motivo de ausência de veredito não informado.");
-  }
-}
-
 function init() {
   if (!window.L || !window.proj4) {
     throw new Error("Não foi possível carregar as bibliotecas do mapa. Verifique a conexão.");
@@ -419,15 +392,6 @@ function init() {
     maxBounds: SOUTH_AMERICA_BOUNDS,
     maxBoundsViscosity: 1,
   });
-  let currentPeriod = null;
-  function renderPeriod() {
-    if (!currentPeriod) return;
-    const { start, end, timezone } = currentPeriod;
-    const first = wallTimeToInstant(start, 10, timezone);
-    const last = wallTimeToInstant(end, 22, timezone);
-    $("period-label").textContent = `${formatDateTime(first)} — ${formatDateTime(last)} (${getTimeZone()}; fim exclusivo)`;
-  }
-  onTimeZoneChange(renderPeriod);
   const basemapAttribution = 'Tiles &copy; Esri, HERE, Garmin, <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, and the GIS user community';
   const basemapLayers = [];
   for (const layer of ["World_Dark_Gray_Base", "World_Dark_Gray_Reference"]) {
@@ -453,7 +417,10 @@ function init() {
   initLocationControl(map, L, $("locate-user"), $("location-status"), SOUTH_AMERICA_BOUNDS);
   initGeoPdfExport(map, $("export-geopdf"), $("geopdf-status"));
   const fires = initOperationalFires(map, L);
-  const thermal = initThermalAnomaly(map, L, fires);
+  const thermal = initThermalAnomaly(map, L, fires, {
+    onFireTempChange(listener) { return layersManager.onFireTempChange(listener); },
+    toggleFireTemp(timestamp) { return layersManager.toggleFireTemp(timestamp); },
+  });
   const priority = initPriorityAreas(map, L, fires, () => {
     if (layersMobile.matches && mobileLayersOpen) finishMobileTransition(false);
   });
@@ -486,7 +453,9 @@ function init() {
   let analysisOpacity = 1;
   let visibleAnomalyColors = new Set(DISTRIBUTION_LEGEND.map((item) => item.color));
   const cellSide = 25000;
-  const cellColor = (values) => DISTRIBUTION_LEGEND[values.destacada ? 0 : 1].color;
+  const cellColor = (values) => DISTRIBUTION_LEGEND[
+    { atipico: 0, atipico_recorde: 1, normal: 2, sem_historico: 3 }[values.veredito]
+  ].color;
 
   const HexLayer = L.Layer.extend({
     onAdd(currentMap) {
@@ -581,6 +550,7 @@ function init() {
     },
   });
   const hexLayer = new HexLayer();
+  const areaLayer = L.featureGroup();
   function applyAnalysisAppearance() {
     const shown = analysisVisible && analysisOpacity > 0;
     for (const pane of [map.getPane("firePane"), anomalyPane, map.getPane("thermalPane"), map.getPane("priorityPane")]) {
@@ -609,141 +579,28 @@ function init() {
     },
   });
   let lookup = new Map();
-  let territorialData = null;
-
-  function renderTerritorialDistribution() {
-    const metricIds = ["current", "expected", "difference", "highlighted", "cells", "spots"];
-    for (const id of metricIds) $(`distribution-territory-${id}`).textContent = "—";
-    $("distribution-daily-values").replaceChildren();
-    if (!territorialData) {
-      $("distribution-territory-status").textContent = "Dados territoriais indisponíveis ou carregando.";
-      $("distribution-daily-status").textContent = "Série diária indisponível ou carregando.";
-      return;
-    }
-    const { resumo, territorial, celulas } = territorialData;
-    const blocked = resumo.veredito === "sem_veredito";
-    let current = 0;
-    let expected = 0;
-    let highlighted = 0;
-    const daily = Array(30).fill(0);
-    const highlightedCells = new Set();
-    const spots = new Set();
-    const cellMap = new Map(celulas.map((cell) => [`${cell.q}_${cell.r}`, cell]));
-    for (const group of territorial.grupos) {
-      if (!fires.matchesSelection(group.areas)) continue;
-      current += group.atual;
-      if (group.esperado !== null) expected += group.esperado;
-      if (!blocked && group.destacada) {
-        highlighted += group.atual;
-        group.diarios.forEach((value, index) => { daily[index] += value; });
-        const key = `${group.q}_${group.r}`;
-        if (group.atual || group.esperado) {
-          highlightedCells.add(key);
-          spots.add(cellMap.get(key).id_mancha);
-        }
-      }
-    }
-    $("distribution-territory-current").textContent = number.format(current);
-    $("distribution-territory-status").textContent = blocked
-      ? "Contagem territorial disponível; referência e destaques indisponíveis porque não há veredito regional."
-      : "Contagens aproximadas para a seleção territorial; classificação mantida para toda a região.";
-    if (blocked) {
-      $("distribution-daily-status").textContent = "Série de células destacadas indisponível: sem veredito regional nesta janela.";
-      return;
-    }
-    $("distribution-territory-expected").textContent = number.format(expected);
-    $("distribution-territory-difference").textContent = signed.format(current - expected);
-    $("distribution-territory-highlighted").textContent = number.format(highlighted);
-    $("distribution-territory-cells").textContent = number.format(highlightedCells.size);
-    $("distribution-territory-spots").textContent = number.format(spots.size);
-    const suspect = new Set(territorial.dias_sem_registros);
-    $("distribution-daily-status").textContent = suspect.size
-      ? `${suspect.size} dia(s) sem registros em toda a região; valores desses dias são desconhecidos.`
-      : "Dias locais de Manaus, janela diária das 10h às 22h.";
-    const table = document.createElement("table");
-    const head = table.createTHead().insertRow();
-    for (const label of ["Dia", "Focos nas células destacadas"]) {
-      const th = document.createElement("th");
-      th.scope = "col";
-      th.textContent = label;
-      head.append(th);
-    }
-    const body = table.createTBody();
-    const first = Date.parse(`${territorial.inicio_diario}T00:00:00Z`);
-    daily.forEach((value, index) => {
-      const day = new Date(first + index * 86400000).toISOString().slice(0, 10);
-      const row = body.insertRow();
-      row.insertCell().textContent = formatDate(day);
-      row.insertCell().textContent = suspect.has(day) ? "Sem registros" : number.format(value);
-    });
-    $("distribution-daily-values").append(table);
-  }
-  fires.onSelectionChange(renderTerritorialDistribution);
-
-  function validateTerritorial(data, days, cellMap) {
-    const territorial = data.territorial;
-    const end = Date.parse(`${data.resumo.periodo.fim}T00:00:00Z`);
-    if (!territorial || !Array.isArray(territorial.grupos) ||
-        !Array.isArray(territorial.dias_sem_registros) ||
-        Date.parse(`${territorial.inicio_diario}T00:00:00Z`) !== end - 29 * 86400000) {
-      throw new Error("Série territorial ou período diário inválido.");
-    }
-    const daily = Array(30).fill(0);
-    let total = 0;
-    let expected = 0;
-    const coarseTotals = new Map();
-    const kinds = ["estados", "municipios", "ucs", "tis"];
-    for (const group of territorial.grupos) {
-      if (!group) throw new Error("Registro territorial inválido.");
-      const cell = cellMap.get(`${group.q}_${group.r}`);
-      if (!Number.isSafeInteger(group.q) || !Number.isSafeInteger(group.r) ||
-          !Number.isSafeInteger(group.atual) || group.atual < 0 ||
-          !(group.esperado === null || (Number.isFinite(group.esperado) && group.esperado >= 0)) ||
-          (data.resumo.n === 0) !== (group.esperado === null) ||
-          typeof group.destacada !== "boolean" ||
-          group.destacada !== Boolean(cell?.destacada) ||
-          (group.destacada && !Number.isSafeInteger(cell.id_mancha)) ||
-          !group.areas || kinds.some((kind) => !Array.isArray(group.areas[kind]) ||
-            group.areas[kind].some((id) => typeof id !== "string") ||
-            new Set(group.areas[kind]).size !== group.areas[kind].length) ||
-          !Array.isArray(group.diarios) || group.diarios.length !== 30 ||
-          group.diarios.some((value) => !Number.isSafeInteger(value) || value < 0) ||
-          group.diarios.slice(-days).reduce((sum, value) => sum + value, 0) !== group.atual) {
-        throw new Error("Registro territorial inválido.");
-      }
-      total += group.atual;
-      expected += group.esperado || 0;
-      const key = `${group.q}_${group.r}`;
-      const sums = coarseTotals.get(key) || { current: 0, expected: 0 };
-      sums.current += group.atual;
-      sums.expected += group.esperado || 0;
-      coarseTotals.set(key, sums);
-      group.diarios.forEach((value, index) => { daily[index] += value; });
-    }
-    const current = data.resumo.totais_por_ano[data.resumo.periodo.fim.slice(0, 4)];
-    if (total !== current || (data.resumo.n && Math.abs(expected - current) > Math.max(0.01, current * 1e-8))) {
-      throw new Error("Contagens territoriais inconsistentes com a análise regional.");
-    }
-    for (const [key, sums] of coarseTotals) {
-      const cell = cellMap.get(key);
-      if (sums.current !== (cell?.atual || 0) ||
-          Math.abs(sums.expected - (cell?.esperado || 0)) > Math.max(0.01, sums.expected * 1e-8)) {
-        throw new Error("Dados territoriais inconsistentes com as células regionais.");
-      }
-    }
-    const daysWithoutRecords = daily.flatMap((value, index) => value === 0
-      ? [new Date(end - (29 - index) * 86400000).toISOString().slice(0, 10)] : []);
-    if (JSON.stringify(daysWithoutRecords) !== JSON.stringify(territorial.dias_sem_registros)) {
-      throw new Error("Dias sem registros inconsistentes na série territorial.");
-    }
-  }
+  let localMode = "completo";
+  const historyCharts = new Map();
+  let anomalyCellsData = null;
+  let anomalyTerritoriesData = null;
+  let anomalyCellsById = new Map();
+  let anomalyProductsError = null;
+  let selectedAnomalyCellId = null;
+  let anomalyDetailRequest = 0;
+  const anomalySeriesCache = new Map();
 
   function clearSelection() {
     selectedHex = null;
+    selectedAnomalyCellId = null;
+    anomalyDetailRequest += 1;
     if (map.hasLayer(hexLayer)) hexLayer.schedule();
-    $("selection").hidden = true;
-    $("selection-empty").hidden = false;
-    $("selection-empty").textContent = "Selecione uma célula colorida no mapa.";
+    $("anomaly-hexagon-view").hidden = true;
+    $("anomaly-territory-view").hidden = false;
+    for (const prefix of ["anomaly-annual", "anomaly-daily"]) {
+      historyCharts.get(prefix)?.destroy();
+      historyCharts.delete(prefix);
+    }
+    renderAnomalyTerritoryPanel();
   }
 
   function hexAtLocation(latlng) {
@@ -755,32 +612,708 @@ function init() {
     return values && visibleAnomalyColors.has(cellColor(values)) ? { id, values, q, r } : null;
   }
 
-  function selectHex({ id, values, q, r }) {
+  function selectHex({ id, q, r }) {
     selectedHex = { q, r };
     hexLayer.schedule();
-    $("hex-id").textContent = id;
-    $("metric-current").textContent = number.format(values.atual);
-    $("metric-mean").textContent = values.esperado === null ? "Indisponível" : number.format(values.esperado);
-    $("metric-difference").textContent = values.excesso === null ? "Indisponível" : signed.format(values.excesso);
-    $("metric-percent").textContent = values.destacada ? "Excesso destacado" : "Demais células";
-    $("selection-empty").hidden = true;
-    $("selection").hidden = false;
+    $("anomaly-territory-view").hidden = true;
+    $("anomaly-hexagon-view").hidden = false;
+    renderAnomalyHexagon(id);
   }
+
+  $("anomaly-hexagon-back").addEventListener("click", () => {
+    clearSelection();
+    $("anomaly-territory-heading").focus();
+  });
+
+  function renderAnomalyAreas(areas) {
+    areaLayer.clearLayers();
+    for (const area of areas) {
+      if (!area || !Number.isSafeInteger(area.id) || !Array.isArray(area.celulas) ||
+          area.celulas.length < 3 || area.numero_celulas !== area.celulas.length ||
+          !Number.isSafeInteger(area.atual) || !Number.isFinite(area.excesso) ||
+          !area.geometria || !["Polygon", "MultiPolygon"].includes(area.geometria.type) ||
+          !area.persistencia || !(area.municipios === null || Array.isArray(area.municipios))) {
+        throw new Error("Área inválida no produto de células.");
+      }
+      const outline = L.geoJSON({ type: "Feature", geometry: area.geometria, properties: {} }, {
+        pane: "anomalyPane", interactive: false,
+        style: { color: "#fff1bd", weight: 2, opacity: 0.95, fill: false },
+      }).addTo(areaLayer);
+      if (!outline.getBounds().isValid()) throw new Error("Geometria de área local inválida.");
+    }
+  }
+
+  function validateAnomalyProducts(cellsData, territoriesData, days, mode) {
+    const commonIsValid = (data) => data && [1, 2].includes(data.versao) &&
+      data.janela_dias === days &&
+      data.modo === mode && typeof data.estado === "string" &&
+      typeof data.periodo_inicio === "string" && typeof data.periodo_fim === "string" &&
+      data.timezone === "America/Manaus";
+    if (!commonIsValid(cellsData) || !commonIsValid(territoriesData) ||
+        cellsData.versao !== territoriesData.versao ||
+        cellsData.estado !== territoriesData.estado ||
+        cellsData.periodo_inicio !== territoriesData.periodo_inicio ||
+        cellsData.periodo_fim !== territoriesData.periodo_fim) {
+      throw new Error("Versão, período ou estado dos arquivos territoriais incompatível.");
+    }
+    formatDate(cellsData.periodo_inicio);
+    formatDate(cellsData.periodo_fim);
+    if ((Date.parse(`${cellsData.periodo_fim}T00:00:00Z`) -
+        Date.parse(`${cellsData.periodo_inicio}T00:00:00Z`)) / 86400000 !== days - 1) {
+      throw new Error("Período dos produtos territoriais não corresponde à janela selecionada.");
+    }
+    if (cellsData.estado !== "disponivel") {
+      if (cellsData.celulas !== null || cellsData.anos !== null || cellsData.areas != null ||
+          territoriesData.territorios !== null) {
+        throw new Error("Produtos indisponíveis contêm dados inesperados.");
+      }
+      return new Map();
+    }
+    if (!Array.isArray(cellsData.anos) || !Array.isArray(cellsData.celulas) ||
+        (cellsData.versao === 2 && !Array.isArray(cellsData.areas)) ||
+        (cellsData.versao === 1 && cellsData.areas != null) ||
+        !Array.isArray(territoriesData.territorios) ||
+        cellsData.anos.some((year, index) => !Number.isSafeInteger(year) ||
+          (index > 0 && year <= cellsData.anos[index - 1]))) {
+      throw new Error("Estrutura dos arquivos territoriais inválida.");
+    }
+    const cellMap = new Map();
+    const validVerdicts = new Set(["atipico", "atipico_recorde", "normal", "sem_historico"]);
+    for (const cell of cellsData.celulas) {
+      if (!cell || typeof cell.id !== "string" || !/^-?\d+_-?\d+$/.test(cell.id) ||
+          cellMap.has(cell.id) || !validVerdicts.has(cell.veredito) ||
+          !Number.isSafeInteger(cell.atual) || cell.atual < 0 ||
+          !(cell.mediana === null || (Number.isFinite(cell.mediana) && cell.mediana >= 0)) ||
+          !(cell.maximo === null || (Number.isSafeInteger(cell.maximo) && cell.maximo >= 0)) ||
+          !Number.isSafeInteger(cell.superados) || cell.superados < 0 ||
+          !Number.isSafeInteger(cell.anos_validos) || cell.anos_validos !== cellsData.anos.length ||
+          !(cell.limite === null || (Number.isSafeInteger(cell.limite) && cell.limite > 0)) ||
+          !Array.isArray(cell.historico) || cell.historico.length !== cellsData.anos.length ||
+          cell.historico.some((value) => !Number.isSafeInteger(value) || value < 0) ||
+          !Number.isSafeInteger(cell.focos_sem_municipio) || cell.focos_sem_municipio < 0 ||
+          !Array.isArray(cell.territorios) ||
+          cell.territorios.some((item) => !item || typeof item.id !== "string" ||
+            !Number.isSafeInteger(item.focos_dentro) || item.focos_dentro <= 0 ||
+            item.focos_dentro > cell.atual) ||
+          new Set(cell.territorios.map((item) => item.id)).size !== cell.territorios.length ||
+          cell.territorios.filter((item) => item.id.startsWith("municipios:"))
+            .reduce((sum, item) => sum + item.focos_dentro, cell.focos_sem_municipio) !== cell.atual ||
+          (["atipico", "atipico_recorde"].includes(cell.veredito) && cell.limite === null)) {
+        throw new Error("Registro de célula inválido no produto territorial.");
+      }
+      const amazonMembership = cell.territorios.find((item) => item.id === "amazonia_legal");
+      if ((amazonMembership?.focos_dentro || 0) !== cell.atual) {
+        throw new Error("A atribuição regional da célula não coincide com o total atual.");
+      }
+      cellMap.set(cell.id, cell);
+    }
+    for (const area of cellsData.areas || []) {
+      if (!area || !Number.isSafeInteger(area.id) || !Array.isArray(area.celulas) ||
+          area.celulas.length < 3 || area.numero_celulas !== area.celulas.length ||
+          !Number.isSafeInteger(area.atual) || !Number.isFinite(area.excesso) ||
+          !area.geometria || !["Polygon", "MultiPolygon"].includes(area.geometria.type) ||
+          !area.persistencia || !(area.municipios === null || Array.isArray(area.municipios)) ||
+          area.celulas.some((coordinates) => !Array.isArray(coordinates) || coordinates.length !== 2 ||
+            !coordinates.every(Number.isSafeInteger) || !cellMap.has(`${coordinates[0]}_${coordinates[1]}`))) {
+        throw new Error("Área local inválida no produto de células.");
+      }
+    }
+    const territoryMap = new Map();
+    for (const territory of territoriesData.territorios) {
+      if (!territory || typeof territory.id !== "string" || territoryMap.has(territory.id) ||
+          typeof territory.nome !== "string" || typeof territory.tipo !== "string" ||
+          !(territory.pai === null || typeof territory.pai === "string") ||
+          !["anomalias", "recordes", "analisados", "areas"].every((key) =>
+            Number.isSafeInteger(territory[key]) && territory[key] >= 0) ||
+          !Array.isArray(territory.celulas_em_anomalia) ||
+          new Set(territory.celulas_em_anomalia).size !== territory.celulas_em_anomalia.length ||
+          territory.celulas_em_anomalia.length !== territory.anomalias ||
+          territory.recordes !== territory.celulas_em_anomalia.filter((id) =>
+            cellMap.get(id)?.veredito === "atipico_recorde").length ||
+          territory.celulas_em_anomalia.some((id) => !cellMap.has(id) ||
+            !["atipico", "atipico_recorde"].includes(cellMap.get(id).veredito) ||
+            !cellMap.get(id).territorios.some((item) => item.id === territory.id))) {
+        throw new Error("Registro territorial inválido no produto publicado.");
+      }
+      for (let index = 1; index < territory.celulas_em_anomalia.length; index += 1) {
+        const previous = cellMap.get(territory.celulas_em_anomalia[index - 1]);
+        const current = cellMap.get(territory.celulas_em_anomalia[index]);
+        const difference = (previous.atual - previous.limite) - (current.atual - current.limite);
+        if (difference < 0) throw new Error("Ordenação das anomalias territoriais inválida.");
+      }
+      territoryMap.set(territory.id, territory);
+    }
+    for (const cell of cellMap.values()) {
+      for (const membership of cell.territorios) {
+        if (!territoryMap.has(membership.id) ||
+            (["atipico", "atipico_recorde"].includes(cell.veredito) &&
+              !territoryMap.get(membership.id).celulas_em_anomalia.includes(cell.id))) {
+          throw new Error("Vínculo de célula e território inconsistente.");
+        }
+      }
+    }
+    return cellMap;
+  }
+
+  function setAnomalyTerritoryStatus(message, error = false) {
+    const status = $("anomaly-territory-status");
+    status.textContent = message;
+    status.classList.toggle("error", error);
+    $("anomaly-territory-content").hidden = true;
+    for (const id of ["anomaly-territory-anomalies", "anomaly-territory-records",
+      "anomaly-territory-analyzed", "anomaly-territory-areas"]) {
+      $(id).textContent = "—";
+    }
+    for (const id of ["anomaly-where-list", "anomaly-where-extra",
+      "anomaly-major-list", "anomaly-areas-list"]) $(id).replaceChildren();
+  }
+
+  function createAnomalyRankingItem(titleText, detailText, metricText, action, verdict) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "anomaly-ranking-item";
+    if (verdict) button.dataset.verdict = verdict;
+    const text = document.createElement("span");
+    const title = document.createElement("strong");
+    title.textContent = titleText;
+    const detail = document.createElement("small");
+    detail.textContent = detailText;
+    text.append(title, detail);
+    const metric = document.createElement("b");
+    metric.textContent = metricText;
+    button.append(text, metric);
+    button.addEventListener("click", action);
+    return button;
+  }
+
+  function activeAnomalyTerritoryRecords() {
+    const selection = fires.getTerritorySelection();
+    const ids = selection.kind === "amazonia" ? ["amazonia_legal"] :
+      selection.ids.map((id) => `${selection.kind}:${id}`);
+    const territories = ids.map((id) => anomalyTerritoriesData.territorios.find((item) => item.id === id));
+    if (!ids.length || territories.some((territory) => !territory)) {
+      throw new Error("O recorte territorial selecionado não está no produto publicado.");
+    }
+    return { selection, ids, territories };
+  }
+
+  function anomalyCellOrder(ids) {
+    return [...ids].sort((firstId, secondId) => {
+      const first = anomalyCellsById.get(firstId);
+      const second = anomalyCellsById.get(secondId);
+      const difference = (second.atual - second.limite) - (first.atual - first.limite);
+      if (difference) return difference;
+      const [firstQ, firstR] = firstId.split("_").map(Number);
+      const [secondQ, secondR] = secondId.split("_").map(Number);
+      return firstQ - secondQ || firstR - secondR;
+    });
+  }
+
+  function openAnomalyHexagon(id) {
+    const values = lookup.get(id);
+    if (!values || !anomalyCellsById.has(id)) {
+      setAnomalyTerritoryStatus(`O hexágono ${id} não está disponível na camada carregada.`, true);
+      return;
+    }
+    const [q, r] = id.split("_").map(Number);
+    const [longitude, latitude] = projection.forward(hexCenter(q, r, cellSide));
+    if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) {
+      setAnomalyTerritoryStatus("Não foi possível calcular a posição do hexágono selecionado.", true);
+      return;
+    }
+    map.flyTo([latitude, longitude], Math.max(map.getZoom(), 8), { animate: false });
+    selectHex({ id, values, q, r });
+  }
+
+  function renderAnomalyTerritoryPanel() {
+    if (!anomalyCellsData || !anomalyTerritoriesData) {
+      setAnomalyTerritoryStatus(anomalyProductsError
+        ? `Não foi possível carregar os produtos territoriais: ${anomalyProductsError}`
+        : "Carregando produtos de células e territórios…", Boolean(anomalyProductsError));
+      return;
+    }
+    if (anomalyCellsData.estado !== "disponivel") {
+      const reason = anomalyCellsData.motivo ||
+        (anomalyCellsData.estado === "aguardando_passagens"
+          ? "A análise parcial aguarda passagens suficientes."
+          : "A análise não está disponível para este período.");
+      setAnomalyTerritoryStatus(reason);
+      return;
+    }
+    try {
+      const { selection, ids, territories } = activeAnomalyTerritoryRecords();
+      const anomalyIds = new Set(territories.flatMap((item) => item.celulas_em_anomalia));
+      const orderedIds = anomalyCellOrder(anomalyIds);
+      const recordCount = orderedIds.filter((id) =>
+        anomalyCellsById.get(id).veredito === "atipico_recorde").length;
+      const analyzed = territories.reduce((sum, item) => sum + item.analisados, 0);
+      const areas = Array.isArray(anomalyCellsData.areas)
+        ? anomalyCellsData.areas.filter((area) => area.celulas.some(([q, r]) => anomalyIds.has(`${q}_${r}`)))
+        : null;
+      const areaCount = areas ? areas.length : territories.length === 1 ? territories[0].areas : null;
+      const name = selection.kind === "amazonia" ? "Amazônia Legal" :
+        territories.length === 1 ? territories[0].nome : selection.name;
+      $("anomaly-territory-name").textContent = name;
+      $("anomaly-territory-anomalies").textContent = number.format(orderedIds.length);
+      $("anomaly-territory-records").textContent = number.format(recordCount);
+      $("anomaly-territory-analyzed").textContent = `${number.format(analyzed)} células analisadas`;
+      $("anomaly-territory-areas").textContent = areaCount === null ? "—" : number.format(areaCount);
+      const overlapNote = $("anomaly-territory-overlap-note");
+      overlapNote.hidden = territories.length === 1;
+      overlapNote.textContent = territories.length === 1 ? "" :
+        "Soma de células analisadas nos recortes selecionados; células em divisas podem aparecer mais de uma vez.";
+
+      const whereList = $("anomaly-where-list");
+      const whereExtra = $("anomaly-where-extra");
+      whereList.replaceChildren();
+      whereExtra.replaceChildren();
+      const whereMore = $("anomaly-where-more");
+      const whereStatus = $("anomaly-where-status");
+      let whereItems;
+      let whereKind;
+      if (selection.kind === "amazonia") {
+        whereKind = "ESTADOS";
+        whereItems = anomalyTerritoriesData.territorios.filter((item) =>
+          item.tipo === "estados" && item.pai === "amazonia_legal");
+      } else if (selection.kind === "estados") {
+        whereKind = "MUNICÍPIOS";
+        whereItems = anomalyTerritoriesData.territorios.filter((item) =>
+          item.tipo === "municipios" && ids.includes(item.pai));
+      } else {
+        whereKind = "HEXÁGONOS";
+        whereItems = orderedIds.map((id) => anomalyCellsById.get(id));
+      }
+      $("anomaly-where-kind").textContent = whereKind;
+      if (selection.kind === "amazonia" || selection.kind === "estados") {
+        whereItems = whereItems.filter((item) => item.anomalias > 0)
+          .sort((a, b) => b.anomalias - a.anomalias || a.nome.localeCompare(b.nome, "pt-BR"));
+        whereStatus.textContent = whereItems.length
+          ? `${number.format(whereItems.length)} ${whereKind.toLowerCase()} com hexágonos em anomalia.`
+          : `Nenhum ${whereKind === "ESTADOS" ? "estado" : "município"} com hexágonos em anomalia neste recorte.`;
+        whereItems.forEach((item, index) => {
+          const row = createAnomalyRankingItem(item.nome,
+            `${number.format(item.recordes)} recordes`, `${number.format(item.anomalias)} hex.`,
+            () => fires.selectTerritory(item.tipo, item.id.slice(item.tipo.length + 1)));
+          (index < 6 ? whereList : whereExtra).append(row);
+        });
+        whereMore.hidden = whereItems.length <= 6;
+        if (!whereMore.hidden) $("anomaly-where-more-label").textContent = `Ver todos (${number.format(whereItems.length)})`;
+      } else {
+        whereStatus.textContent = whereItems.length
+          ? `${number.format(whereItems.length)} hexágonos em anomalia no recorte.`
+          : "Nenhum hexágono em anomalia neste recorte.";
+        whereItems.forEach((cell, index) => {
+          const row = createAnomalyRankingItem(cell.id,
+            cell.veredito === "atipico_recorde" ? "Recorde" : "Em anomalia",
+            `${number.format(cell.atual)} / ${number.format(cell.limite)}`,
+            () => openAnomalyHexagon(cell.id), cell.veredito);
+          (index < 6 ? whereList : whereExtra).append(row);
+        });
+        whereMore.hidden = whereItems.length <= 6;
+        if (!whereMore.hidden) $("anomaly-where-more-label").textContent = `Ver todos (${number.format(whereItems.length)})`;
+      }
+
+      const majorSection = $("anomaly-major-section");
+      const majorList = $("anomaly-major-list");
+      majorList.replaceChildren();
+      majorSection.hidden = selection.kind !== "amazonia" && selection.kind !== "estados";
+      if (!majorSection.hidden) {
+        for (const id of orderedIds.slice(0, 5)) {
+          const cell = anomalyCellsById.get(id);
+          majorList.append(createAnomalyRankingItem(id,
+            cell.veredito === "atipico_recorde" ? "Recorde" : "Em anomalia",
+            `${number.format(cell.atual)} / ${number.format(cell.limite)}`,
+            () => openAnomalyHexagon(id), cell.veredito));
+        }
+        if (!orderedIds.length) {
+          const empty = document.createElement("p");
+          empty.className = "status-message";
+          empty.textContent = "Nenhum hexágono em anomalia neste recorte.";
+          majorList.append(empty);
+        }
+      }
+
+      const areaDetails = $("anomaly-areas-details");
+      const areaList = $("anomaly-areas-list");
+      areaList.replaceChildren();
+      areaDetails.hidden = !areas?.length;
+      if (areas) {
+        for (const area of areas) {
+          areaList.append(createAnomalyRankingItem(
+            `Área ${area.id} · ${number.format(area.numero_celulas)} células`,
+            `${number.format(area.atual)} focos · excesso ${number.format(area.excesso)}`,
+            "Ver",
+            () => {
+              const layer = L.geoJSON({ type: "Feature", geometry: area.geometria, properties: {} });
+              map.fitBounds(layer.getBounds(), { padding: [35, 35], maxZoom: 10 });
+            },
+          ));
+        }
+      }
+      $("anomaly-territory-status").classList.remove("error");
+      $("anomaly-territory-status").textContent = "";
+      $("anomaly-territory-content").hidden = false;
+    } catch (error) {
+      setAnomalyTerritoryStatus(`Não foi possível apresentar o recorte territorial: ${error.message}`, true);
+    }
+  }
+
+  async function loadAnomalyProducts(days, request) {
+    try {
+      const base = `./data/live/anomalia_`;
+      const [cellsResponse, territoriesResponse] = await Promise.all([
+        fetch(`${base}celulas_${localMode}_${days}d.json`, { cache: "no-store", signal: request.signal }),
+        fetch(`${base}territorios_${localMode}_${days}d.json`, { cache: "no-store", signal: request.signal }),
+      ]);
+      if (!cellsResponse.ok || !territoriesResponse.ok) {
+        const failed = !cellsResponse.ok ? cellsResponse : territoriesResponse;
+        throw new Error(`Produtos territoriais indisponíveis (HTTP ${failed.status}).`);
+      }
+      const [cellsData, territoriesData] = await Promise.all([
+        cellsResponse.json(), territoriesResponse.json(),
+      ]);
+      const cellsById = validateAnomalyProducts(cellsData, territoriesData, days, localMode);
+      if (request !== activeRequest) return;
+      anomalyCellsData = cellsData;
+      anomalyTerritoriesData = territoriesData;
+      anomalyCellsById = cellsById;
+      anomalyProductsError = null;
+      $("period-label").textContent = cellsData.estado === "disponivel"
+        ? `${formatDate(cellsData.periodo_inicio)} a ${formatDate(cellsData.periodo_fim)} · 10:00–22:00 · Manaus${localMode === "parcial" ? " · preliminar" : ""}`
+        : `${formatDate(cellsData.periodo_fim)}${localMode === "parcial" ? " · parcial" : ""}`;
+      if (cellsData.estado === "disponivel") {
+        const entries = cellsData.celulas.map((cell) => {
+          const [q, r] = cell.id.split("_").map(Number);
+          const [lon, lat] = projection.forward(hexCenter(q, r, cellSide));
+          if (!Number.isFinite(lon) || !Number.isFinite(lat)) {
+            throw new Error("Erro na projeção da grade local.");
+          }
+          return { q, r, lon, lat, values: cell };
+        });
+        lookup = new Map(cellsData.celulas.map((cell) => [cell.id, cell]));
+        hexLayer.setEntries(entries);
+        renderAnomalyAreas(cellsData.areas || []);
+      } else {
+        lookup = new Map();
+        hexLayer.setEntries([], false, true);
+        renderAnomalyAreas([]);
+      }
+      renderAnomalyTerritoryPanel();
+      if (selectedAnomalyCellId) renderAnomalyHexagon(selectedAnomalyCellId);
+    } catch (error) {
+      if (error.name === "AbortError" || request !== activeRequest) return;
+      anomalyCellsData = null;
+      anomalyTerritoriesData = null;
+      anomalyCellsById = new Map();
+      lookup = new Map();
+      hexLayer.setEntries(null, true);
+      areaLayer.clearLayers();
+      anomalyProductsError = error.message;
+      setAnomalyTerritoryStatus(`Não foi possível carregar os produtos territoriais: ${error.message}`, true);
+      if (selectedAnomalyCellId) {
+        $("anomaly-hexagon-status").textContent = `Não foi possível carregar os dados da célula: ${error.message}`;
+        $("anomaly-hexagon-status").classList.add("error");
+        $("anomaly-hexagon-content").hidden = true;
+      }
+    }
+  }
+
+  function makeAnomalyTable(headers, rows) {
+    const table = document.createElement("table");
+    const head = table.createTHead().insertRow();
+    for (const label of headers) {
+      const cell = document.createElement("th");
+      cell.scope = "col";
+      cell.textContent = label;
+      head.append(cell);
+    }
+    const body = table.createTBody();
+    for (const values of rows) {
+      const row = body.insertRow();
+      for (const value of values) row.insertCell().textContent = String(value);
+    }
+    return table;
+  }
+
+  function updateAnomalyHexTerritoryCount(id) {
+    if (!anomalyCellsData || !anomalyCellsById.has(id)) return;
+    const selection = fires.getTerritorySelection();
+    const territoryIds = selection.kind === "amazonia" ? ["amazonia_legal"] :
+      selection.ids.map((territoryId) => `${selection.kind}:${territoryId}`);
+    const cell = anomalyCellsById.get(id);
+    const counts = new Map(cell.territorios.map((item) => [item.id, item.focos_dentro]));
+    const total = territoryIds.reduce((sum, territoryId) => sum + (counts.get(territoryId) || 0), 0);
+    const overlaps = territoryIds.length > 1 && (selection.kind === "ucs" || selection.kind === "tis");
+    $("anomaly-hexagon-territory-count").textContent = overlaps
+      ? `Focos nos recortes selecionados: ${number.format(total)} (soma pode incluir sobreposição)`
+      : `Focos no recorte atual: ${number.format(total)}`;
+    const name = selection.kind === "amazonia" ? "Amazônia Legal" :
+      selection.ids.length === 1
+        ? anomalyTerritoriesData?.territorios.find((item) => item.id === territoryIds[0])?.nome || selection.name
+        : selection.name;
+    $("anomaly-hexagon-back").textContent = `‹ Voltar ao ${name || "território"}`;
+  }
+
+  function renderAnomalyAnnualChart(cell, id) {
+    const prefix = "anomaly-annual";
+    const chartError = $(`${prefix}-chart-error`);
+    const values = $(`${prefix}-values`);
+    historyCharts.get(prefix)?.destroy();
+    historyCharts.delete(prefix);
+    chartError.hidden = true;
+    chartError.textContent = "";
+    const currentYear = Number(anomalyCellsData.periodo_fim.slice(0, 4));
+    const years = [...anomalyCellsData.anos, currentYear];
+    const counts = [...cell.historico, cell.atual];
+    const limitLine = years.map(() => cell.limite);
+    const medianLine = years.map(() => cell.mediana);
+    values.replaceChildren(makeAnomalyTable(
+      ["Ano", "Focos no período", "Limite", "Mediana"],
+      years.map((year, index) => [
+        year,
+        number.format(counts[index]),
+        cell.limite === null ? "Indisponível" : number.format(cell.limite),
+        cell.mediana === null ? "Indisponível" : number.format(cell.mediana),
+      ]),
+    ));
+    if (typeof Chart === "undefined") {
+      chartError.textContent = "Gráfico indisponível neste navegador; consulte os valores anuais.";
+      chartError.hidden = false;
+      return;
+    }
+    try {
+      const chart = new Chart($(`${prefix}-chart`), {
+        type: "bar",
+        data: {
+          labels: years,
+          datasets: [
+            { label: "Focos", data: counts, backgroundColor: years.map((year) =>
+              year === currentYear ? "#ff5252" : "#65717d"), order: 2 },
+            { type: "line", label: "Limite", data: limitLine, borderColor: "#fbbf24",
+              backgroundColor: "#fbbf24", pointRadius: 0, borderWidth: 2, spanGaps: false, order: 1 },
+            { type: "line", label: "Mediana", data: medianLine, borderColor: "#bb91d8",
+              backgroundColor: "#bb91d8", pointRadius: 0, borderWidth: 2, borderDash: [5, 4],
+              spanGaps: false, order: 1 },
+          ],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#a7b3c2", maxRotation: 45 }, grid: { display: false } },
+            y: { beginAtZero: true, ticks: { color: "#a7b3c2" }, grid: { color: "#30363d" } },
+          },
+        },
+      });
+      historyCharts.set(prefix, chart);
+    } catch (error) {
+      chartError.textContent = `Não foi possível desenhar o gráfico anual: ${error.message}`;
+      chartError.hidden = false;
+    }
+  }
+
+  function validateAnomalySeries(data, days) {
+    if (!data || ![1, 2].includes(data.versao) || data.modo !== "completo" ||
+        data.janela_dias !== days || typeof data.estado !== "string") {
+      throw new Error("Formato ou versão da série de 30 dias inválido.");
+    }
+    if (data.estado !== "disponivel") {
+      if (data.datas !== null || data.celulas !== null) {
+        throw new Error("Série indisponível contém valores inesperados.");
+      }
+      return;
+    }
+    if (!Array.isArray(data.datas) || data.datas.length !== 30 ||
+        !data.celulas || typeof data.celulas !== "object" || Array.isArray(data.celulas)) {
+      throw new Error("Estrutura da série de 30 dias inválida.");
+    }
+    const dates = data.datas.map((day) => {
+      formatDate(day);
+      return Date.parse(`${day}T00:00:00Z`);
+    });
+    if (dates.some((day, index) => !Number.isFinite(day) ||
+        (index > 0 && day - dates[index - 1] !== 86400000))) {
+      throw new Error("Datas da série de 30 dias inválidas.");
+    }
+    for (const values of Object.values(data.celulas)) {
+      if (!values || !Array.isArray(values.atual) || !Array.isArray(values.limite) ||
+          values.atual.length !== data.datas.length || values.limite.length !== data.datas.length ||
+          values.atual.some((value) => !Number.isSafeInteger(value) || value < 0) ||
+          values.limite.some((value) => value !== null &&
+            (!Number.isSafeInteger(value) || value < 1))) {
+        throw new Error("Valores da série diária inválidos.");
+      }
+    }
+  }
+
+  async function renderAnomalyDailyChart(id, requestId) {
+    const prefix = "anomaly-daily";
+    const chartError = $(`${prefix}-chart-error`);
+    const values = $(`${prefix}-values`);
+    historyCharts.get(prefix)?.destroy();
+    historyCharts.delete(prefix);
+    chartError.hidden = true;
+    chartError.textContent = "";
+    values.replaceChildren();
+    try {
+      const days = anomalyCellsData.janela_dias;
+      let series = anomalySeriesCache.get(days);
+      if (!series) {
+        const response = await fetch(`./data/live/anomalia_serie_30d_${days}d.json`, {
+          cache: "no-store", signal: activeRequest?.signal,
+        });
+        if (!response.ok) throw new Error(`Série indisponível (HTTP ${response.status}).`);
+        series = await response.json();
+        validateAnomalySeries(series, days);
+        anomalySeriesCache.set(days, series);
+      }
+      if (requestId !== anomalyDetailRequest || id !== selectedAnomalyCellId) return;
+      if (series.estado !== "disponivel") {
+        throw new Error(series.motivo || "Série de 30 dias indisponível.");
+      }
+      const points = series.celulas[id];
+      if (!points) throw new Error(`A série não contém a célula ${id}.`);
+      const dates = [...series.datas];
+      const actual = [...points.atual];
+      const limits = [...points.limite];
+      const currentCell = anomalyCellsById.get(id);
+      if (localMode === "completo") {
+        if (dates[dates.length - 1] !== anomalyCellsData.periodo_fim ||
+            actual[actual.length - 1] !== currentCell.atual ||
+            limits[limits.length - 1] !== currentCell.limite) {
+          throw new Error("O último ponto da série não coincide com o produto de células.");
+        }
+      } else if (localMode === "parcial" && anomalyCellsData.estado === "disponivel") {
+        const currentDate = anomalyCellsData.periodo_fim;
+        const index = dates.indexOf(currentDate);
+        if (index >= 0) {
+          actual[index] = currentCell.atual;
+          limits[index] = currentCell.limite;
+        } else if (currentDate > dates[dates.length - 1]) {
+          dates.push(currentDate);
+          actual.push(currentCell.atual);
+          limits.push(currentCell.limite);
+        }
+      }
+      values.replaceChildren(makeAnomalyTable(
+        ["Data", "Focos", "Limite"],
+        dates.map((day, index) => [
+          formatDate(day), number.format(actual[index]),
+          limits[index] === null ? "Indisponível" : number.format(limits[index]),
+        ]),
+      ));
+      if (typeof Chart === "undefined") {
+        chartError.textContent = "Gráfico indisponível neste navegador; consulte os valores diários.";
+        chartError.hidden = false;
+        return;
+      }
+      const chart = new Chart($(`${prefix}-chart`), {
+        type: "line",
+        data: {
+          labels: dates.map((day) => formatDate(day)),
+          datasets: [
+            { label: "Focos", data: actual, borderColor: "#ff5252", backgroundColor: "rgba(255,82,82,.18)",
+              pointRadius: 1.5, borderWidth: 2, fill: true, tension: 0 },
+            { label: "Limite", data: limits, borderColor: "#fbbf24", backgroundColor: "#fbbf24",
+              pointRadius: 0, borderWidth: 2, spanGaps: false, tension: 0 },
+          ],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#a7b3c2", maxTicksLimit: 8, maxRotation: 0 }, grid: { display: false } },
+            y: { beginAtZero: true, ticks: { color: "#a7b3c2" }, grid: { color: "#30363d" } },
+          },
+        },
+      });
+      historyCharts.set(prefix, chart);
+    } catch (error) {
+      if (error.name === "AbortError" || requestId !== anomalyDetailRequest) return;
+      chartError.textContent = `Série de 30 dias indisponível: ${error.message}`;
+      chartError.hidden = false;
+    }
+  }
+
+  function renderAnomalyHexagon(id) {
+    selectedAnomalyCellId = id;
+    const requestId = ++anomalyDetailRequest;
+    const status = $("anomaly-hexagon-status");
+    const content = $("anomaly-hexagon-content");
+    status.classList.remove("error");
+    content.hidden = true;
+    if (!anomalyCellsData || !anomalyTerritoriesData) {
+      status.textContent = "Carregando os dados do hexágono…";
+      return;
+    }
+    if (anomalyCellsData.estado !== "disponivel") {
+      status.textContent = anomalyCellsData.motivo || "Análise indisponível para este período.";
+      return;
+    }
+    const cell = anomalyCellsById.get(id);
+    if (!cell) {
+      status.textContent = `O hexágono ${id} não existe no produto territorial carregado.`;
+      status.classList.add("error");
+      return;
+    }
+    const mapCell = lookup.get(id);
+    if (mapCell && (mapCell.atual !== cell.atual || mapCell.veredito !== cell.veredito ||
+        mapCell.mediana !== cell.mediana || mapCell.maximo !== cell.maximo ||
+        JSON.stringify(mapCell.historico) !== JSON.stringify(cell.historico))) {
+      status.textContent = "Os produtos do mapa e do hexágono não correspondem; atualize os dados publicados.";
+      status.classList.add("error");
+      return;
+    }
+    $("anomaly-hexagon-id").textContent = id;
+    $("anomaly-hexagon-period").textContent =
+      `${formatDate(anomalyCellsData.periodo_inicio)} a ${formatDate(anomalyCellsData.periodo_fim)}` +
+      (localMode === "parcial" ? " · preliminar" : "");
+    const verdicts = {
+      atipico: "Em anomalia",
+      atipico_recorde: "Recorde",
+      normal: "Normal",
+      sem_historico: "Sem histórico suficiente",
+    };
+    const verdict = $("anomaly-hexagon-verdict");
+    verdict.textContent = verdicts[cell.veredito];
+    verdict.parentElement.dataset.verdict = cell.veredito;
+    $("anomaly-hexagon-current").textContent = number.format(cell.atual);
+    $("anomaly-hexagon-limit").textContent = cell.limite === null ? "Indisponível" : number.format(cell.limite);
+    $("anomaly-hexagon-median").textContent = cell.mediana === null ? "Indisponível" : number.format(cell.mediana);
+    updateAnomalyHexTerritoryCount(id);
+    const explanation = cell.limite === null
+      ? `Sem histórico suficiente para calcular o limite (${cell.anos_validos} anos válidos).`
+      : cell.veredito === "atipico" || cell.veredito === "atipico_recorde"
+        ? `${number.format(cell.atual)} focos atingem ou superam o limite de ${number.format(cell.limite)}. ` +
+          `Supera ${cell.superados} de ${cell.anos_validos} anos válidos; empates não contam.` +
+          (cell.veredito === "atipico_recorde" ? " É recorde para o período." : "")
+        : `Não está em anomalia: ${number.format(cell.atual)} focos, abaixo do limite de ${number.format(cell.limite)}. ` +
+          `Supera ${cell.superados} de ${cell.anos_validos} anos válidos; empates não contam.`;
+    $("anomaly-hexagon-explanation").textContent = explanation;
+    status.textContent = "";
+    content.hidden = false;
+    renderAnomalyAnnualChart(cell, id);
+    renderAnomalyDailyChart(id, requestId);
+  }
+
+  fires.onSelectionChange(() => {
+    renderAnomalyTerritoryPanel();
+    if (selectedAnomalyCellId) updateAnomalyHexTerritoryCount(selectedAnomalyCellId);
+  });
 
   prioritizeHexClicks(map, () => analysisVisible && analysisOpacity > 0 && map.hasLayer(hexLayer), hexAtLocation, selectHex, () => {
     clearSelection();
-    $("selection-empty").textContent = map.getZoom() < 6 ?
-      "Aproxime mais o mapa para visualizar e selecionar uma célula." :
-      "Nenhuma célula colorida neste ponto.";
   });
 
   async function loadPeriod(days) {
     if (activeRequest) activeRequest.abort();
     const request = new AbortController();
     activeRequest = request;
-    territorialData = null;
-    fires.setDistributionData(null);
-    renderTerritorialDistribution();
+    anomalyCellsData = null;
+    anomalyTerritoriesData = null;
+    anomalyCellsById = new Map();
+    anomalyProductsError = null;
+    renderAnomalyTerritoryPanel();
     for (const button of buttons) {
       const selected = Number(button.dataset.days) === days;
       button.classList.toggle("active", selected);
@@ -789,103 +1322,22 @@ function init() {
     clearSelection();
     lookup = new Map();
     hexLayer.setEntries(null);
+    areaLayer.clearLayers();
     $("period-label").textContent = "Carregando…";
-    currentPeriod = null;
-    $("baseline-label").textContent = "Carregando referência histórica…";
-    $("sensor-label").textContent = "";
-    $("distribution-years").textContent = "Anos usados e excluídos: aguardando dados.";
-    $("distribution-verdict").textContent = "Carregando…";
-    for (const id of ["distribution-d", "distribution-raw", "distribution-rank"]) $(id).textContent = "—";
-    $("distribution-reason").textContent = "";
-    $("load-status").classList.remove("error");
-    $("load-status").textContent = "Carregando dados do INPE…";
-    try {
-      const response = await fetch(`./data/live/distribuicao_focos_${days}d.json`, {
-        cache: "no-store",
-        signal: request.signal,
-      });
-      if (!response.ok) throw new Error(`Dados indisponíveis (HTTP ${response.status}).`);
-      const data = await response.json();
-      validateData(data, days);
-      const summary = data.resumo;
-      const entries = [];
-      const nextLookup = new Map();
-      for (const values of data.celulas) {
-        if (!values || !Number.isSafeInteger(values.q) || !Number.isSafeInteger(values.r) ||
-            !Number.isSafeInteger(values.atual) || values.atual < 0 ||
-            ![values.esperado, values.excesso].every((value) => value === null || Number.isFinite(value)) ||
-            (values.esperado !== null && values.esperado < 0) ||
-            typeof values.destacada !== "boolean" ||
-            (values.destacada && (values.esperado === null || values.excesso === null)) ||
-            !(values.id_mancha === null || (Number.isSafeInteger(values.id_mancha) && values.id_mancha > 0))) {
-          throw new Error("Registro de célula inválido nos dados publicados.");
-        }
-        const { q, r } = values;
-        const id = `${q}_${r}`;
-        if (nextLookup.has(id)) throw new Error("Célula duplicada nos dados publicados.");
-        const [lon, lat] = projection.forward(hexCenter(q, r, cellSide));
-        if (!Number.isFinite(lon) || !Number.isFinite(lat)) throw new Error("Erro na projeção da grade.");
-        entries.push({ q, r, lon, lat, values });
-        nextLookup.set(id, values);
-      }
-      validateTerritorial(data, days, nextLookup);
-      if (request !== activeRequest) return;
-      const blocked = summary.veredito === "sem_veredito";
-      lookup = blocked ? new Map() : nextLookup;
-      hexLayer.setEntries(blocked ? [] : entries, false, blocked);
-      currentPeriod = { start: summary.periodo.inicio, end: summary.periodo.fim, timezone: summary.periodo.timezone };
-      renderPeriod();
-      const verdicts = { tipica: "Típica", pouco_comum: "Pouco comum", atipica: "Atípica", sem_veredito: "Sem veredito" };
-      $("distribution-verdict").textContent = verdicts[summary.veredito];
-      const percent = (value) => value === null ? "Indisponível" : `${number.format(value * 100)}%`;
-      $("distribution-d").textContent = percent(summary.d);
-      $("distribution-raw").textContent = percent(summary.d_bruto);
-      $("distribution-rank").textContent = summary.k === null ? "Indisponível" : `${summary.k}/${summary.n} anos`;
-      const explanations = {
-        total_atual_abaixo_do_minimo: "menos de 500 focos no período atual",
-        dias_sem_focos_no_periodo_atual: "há dias sem registros do sensor no território",
-        menos_de_cinco_anos_validos: "menos de cinco anos históricos válidos",
-        dias_sem_focos_no_territorio: "dias sem registros no território",
-        total_abaixo_do_minimo: "menos de 500 focos",
-        cobertura_utc_incompleta: "cobertura UTC incompleta",
-      };
-      const currentDays = summary.dias_sem_focos_no_territorio[summary.periodo.fim.slice(0, 4)] || [];
-      if (!Array.isArray(currentDays)) throw new Error("Dias sem registros inválidos.");
-      const daysNote = currentDays.length ? ` Dias sem registros: ${currentDays.map(formatDate).join(", ")}.` : "";
-      $("distribution-reason").textContent = blocked
-        ? `Sem veredito: ${summary.motivos_sem_veredito.map((reason) => explanations[reason] || reason).join("; ")}.${daysNote} Os valores de D, se disponíveis, são apenas diagnósticos; as células não são exibidas.`
-        : "Resultado exploratório: a classificação não é uma probabilidade.";
-      const total = summary.totais_por_ano[summary.periodo.fim.slice(0, 4)];
-      if (!Number.isSafeInteger(total) || total < 0) throw new Error("Total atual inválido.");
-      $("load-status").textContent = blocked
-        ? `${number.format(total)} focos. Células não exibidas para este período.`
-        : `${number.format(total)} focos; ${number.format(entries.length)} células com focos atuais ou históricos.`;
-      $("baseline-label").textContent = `Referência: ${summary.n}/10 anos disponíveis e válidos`;
-      $("sensor-label").textContent = "NPP-375 até 2019; NOAA-20 desde 2020";
-      const excluded = Object.entries(summary.anos_excluidos)
-        .map(([year, reasons]) => `${year} (${reasons.map((reason) => explanations[reason] || reason).join(", ")})`).join("; ");
-      $("distribution-years").textContent = `Anos usados: ${summary.anos_validos.join(", ") || "nenhum"}. Excluídos: ${excluded || "nenhum"}.`;
-      territorialData = data;
-      fires.setDistributionData(data);
-      renderTerritorialDistribution();
-    } catch (error) {
-      if (error.name === "AbortError" || request !== activeRequest) return;
-      $("period-label").textContent = "Indisponível";
-      $("load-status").classList.add("error");
-      $("load-status").textContent = `Não foi possível carregar os dados: ${error.message}`;
-      $("baseline-label").textContent = "Referência histórica indisponível";
-      $("sensor-label").textContent = "Verifique a atualização dos dados.";
-      $("distribution-verdict").textContent = "Indisponível";
-      $("distribution-years").textContent = "Anos usados e excluídos indisponíveis.";
-      $("distribution-reason").textContent = "";
-      for (const id of ["distribution-d", "distribution-raw", "distribution-rank"]) $(id).textContent = "—";
-      currentPeriod = null;
-      lookup = new Map();
-      clearSelection();
-      hexLayer.setEntries(null, true);
-    }
+    loadAnomalyProducts(days, request);
   }
   for (const button of buttons) button.addEventListener("click", () => loadPeriod(Number(button.dataset.days)));
+  document.querySelectorAll("[data-local-mode]").forEach((button) => {
+    button.addEventListener("click", () => {
+      localMode = button.dataset.localMode;
+      document.querySelectorAll("[data-local-mode]").forEach((item) => {
+        const active = item === button;
+        item.classList.toggle("active", active);
+        item.setAttribute("aria-pressed", String(active));
+      });
+      loadPeriod(Number(document.querySelector("#anomaly-panel [data-days].active").dataset.days));
+    });
+  });
   let anomalyLoaded = false;
   for (const mode of ["fires", "anomaly", "thermal", "priority"]) {
     $(`mode-${mode}`).addEventListener("click", () => {
@@ -902,7 +1354,7 @@ function init() {
         $("thermal-panel").insertBefore(statistics, $("thermal-trend-section"));
         statistics.insertBefore(countSection, $("territory-list"));
       } else if (anomaly) {
-        $("anomaly-panel").insertBefore(statistics, $("distribution-territory-heading").closest("section"));
+        $("anomaly-panel").insertBefore(statistics, $("anomaly-territory-view"));
       } else if (priorityMode) {
         $("priority-panel").insertBefore(statistics, $("priority-list-heading").closest("section"));
       } else {
@@ -911,7 +1363,7 @@ function init() {
       $("thermal-territory-legend").hidden = !thermalMode;
       $("thermal-territory-info").hidden = !thermalMode;
       $("fire-territory-info").hidden = mode !== "fires";
-      $("distribution-territory-info").hidden = !anomaly;
+      $("territory-statistics").hidden = anomaly;
       $("priority-territory-info").hidden = !priorityMode;
       $("fire-map-legend").hidden = mode !== "fires";
       $("anomaly-map-legend").hidden = !anomaly;
@@ -929,9 +1381,16 @@ function init() {
       layersManager.setTerritorialMode(mode);
       if (anomaly) {
         hexLayer.addTo(map);
+        areaLayer.addTo(map);
         if (!anomalyLoaded) { anomalyLoaded = true; loadPeriod(7); }
+        requestAnimationFrame(() => {
+          historyCharts.get("anomaly-annual")?.resize();
+          historyCharts.get("anomaly-daily")?.resize();
+        });
       } else if (map.hasLayer(hexLayer)) {
+        clearSelection();
         map.removeLayer(hexLayer);
+        map.removeLayer(areaLayer);
       }
     });
   }
@@ -945,8 +1404,8 @@ try {
   $("territory-status").classList.add("error");
   $("territory-status").textContent = "Mapa indisponível. Verifique a conexão e recarregue.";
   $("period-label").textContent = "Indisponível";
-  $("load-status").classList.add("error");
-  $("load-status").textContent = error.message;
+  $("anomaly-territory-status").classList.add("error");
+  $("anomaly-territory-status").textContent = error.message;
   $("map-hint").textContent = "Mapa indisponível. Verifique a conexão e recarregue.";
   $("map-hint").hidden = false;
 }
