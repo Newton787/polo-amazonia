@@ -386,6 +386,13 @@ button, a { transition: color var(--transition-fast), background-color var(--tra
 #thermal-panel > .period-summary { margin: 0 0 20px; }
 .control-section { border-top: 1px solid var(--border-default); padding: 21px 0; }
 .satellite-section { padding: 18px 0 21px; }
+.fire-visualization { margin-top: 5px; }
+.fire-visualization .territory-metric { min-height: 48px; }
+.fire-visualization .territory-metric span { letter-spacing: 0; font-size: 11px; }
+.fire-kernel-legend { margin-bottom: 10px; color: var(--text-secondary); font-size: 10px; }
+.fire-kernel-ramp { height: 8px; margin: 5px 0; border-radius: var(--radius-sm); }
+.fire-kernel-labels { display: flex; justify-content: space-between; }
+.fire-kernel-legend p { margin: 6px 0 0; line-height: 1.4; }
 .section-title { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 15px; }
 .section-title h2, .section-title span, .method-title { font-size: 10px; letter-spacing: .12em; font-weight: 700; margin: 0; }
 .section-title span { font-size: 9px; color: var(--text-secondary); }

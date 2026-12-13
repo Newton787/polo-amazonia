@@ -22,6 +22,36 @@ const monthlyColorStops = [
   [50.01, [252, 165, 165]], [150, [250, 136, 140]],
   [150.01, [255, 106, 106]], [300, [255, 112, 112]],
 ];
+const kernelColors = [
+  [0, 0, 0, 0], [7, 6, 31, 180], [12, 9, 41, 230], [20, 14, 54, 255],
+  [26, 16, 66, 255], [33, 17, 78, 255], [41, 17, 90, 255], [49, 17, 101, 255],
+  [57, 15, 110, 255], [66, 15, 117, 255], [74, 16, 121, 255], [82, 19, 124, 255],
+  [90, 22, 126, 255], [98, 25, 128, 255], [106, 28, 129, 255], [114, 31, 129, 255],
+  [121, 34, 130, 255], [129, 37, 129, 255], [137, 40, 129, 255], [145, 43, 129, 255],
+  [153, 45, 128, 255], [161, 48, 126, 255], [170, 51, 125, 255], [178, 53, 123, 255],
+  [186, 56, 120, 255], [194, 59, 117, 255], [202, 62, 114, 255], [210, 66, 111, 255],
+  [217, 70, 107, 255], [224, 76, 103, 255], [231, 82, 99, 255], [236, 88, 96, 255],
+  [241, 96, 93, 255], [244, 105, 92, 255], [247, 114, 92, 255], [249, 123, 93, 255],
+  [251, 133, 96, 255], [252, 142, 100, 255], [253, 152, 105, 255], [254, 161, 110, 255],
+  [254, 170, 116, 255], [254, 180, 123, 255], [254, 189, 130, 255], [254, 198, 138, 255],
+  [254, 207, 146, 255], [254, 216, 154, 255], [253, 226, 163, 255], [253, 235, 172, 255],
+  [252, 244, 182, 255], [252, 253, 191, 255],
+];
+
+export function fireKernelColor(intensity) {
+  const position = Math.max(0, Math.min(intensity, 1)) * (kernelColors.length - 1);
+  const lower = Math.min(Math.floor(position), kernelColors.length - 2);
+  const fraction = position - lower;
+  const start = kernelColors[lower];
+  const end = kernelColors[lower + 1];
+  const alpha = start[3] * (1 - fraction) + end[3] * fraction;
+  if (alpha === 0) return [0, 0, 0, 0];
+  return [
+    ...start.slice(0, 3).map((value, channel) =>
+      (value * start[3] * (1 - fraction) + end[channel] * end[3] * fraction) / alpha),
+    alpha,
+  ];
+}
 
 async function fetchJSON(path, signal) {
   const response = await fetch(path, { cache: "no-store", signal });
@@ -71,6 +101,9 @@ function monthlyReferenceNote(year) {
 
 export function initOperationalFires(map, L) {
   const satelliteButtons = [...document.querySelectorAll("[data-fire-satellite]")];
+  const visualizationButtons = [...document.querySelectorAll("[data-fire-visualization]")];
+  const rampStops = kernelColors.map(([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, ${a / 255})`);
+  document.querySelector(".fire-kernel-ramp").style.background = `linear-gradient(to right, ${rampStops.join(", ")})`;
   const ucSphereButtons = [...document.querySelectorAll("[data-uc-sphere]")];
   const status = $("fires-status");
   const territoryStatus = $("territory-status");
@@ -103,6 +136,7 @@ export function initOperationalFires(map, L) {
   let visible = true;
   let analysisVisible = true;
   let mode = "fires";
+  let visualization = "points";
   const selectionListeners = new Set();
   let catalog;
   let ucSphereById = new Map();
@@ -271,6 +305,10 @@ export function initOperationalFires(map, L) {
       L.DomUtil.setPosition(this.canvas, this.map.containerPointToLayerPoint([0, 0]));
       const context = this.canvas.getContext("2d");
       context.setTransform(scale, 0, 0, scale, 0, 0);
+      if (visualization === "kernel") {
+        this.drawKernel(context, size);
+        return;
+      }
       const bounds = this.map.getBounds().pad(0.02);
       for (const entry of selectedEntries) {
         if (!visibleBands.has(entry.band) || !bounds.contains([entry.lat, entry.lon])) continue;
@@ -282,11 +320,68 @@ export function initOperationalFires(map, L) {
         context.fill();
       }
     },
+    drawKernel(context, size) {
+      const step = Math.max(1, Math.ceil(Math.max(size.x, size.y) / 512));
+      const width = Math.ceil(size.x / step);
+      const height = Math.ceil(size.y / step);
+      const values = new Float32Array(width * height);
+      const bounds = this.map.getBounds();
+      for (const entry of selectedEntries) {
+        if (!visibleBands.has(entry.band)) continue;
+        if (entry.lat < bounds.getSouth() - 0.2 || entry.lat > bounds.getNorth() + 0.2 ||
+            entry.lon < bounds.getWest() - 0.2 || entry.lon > bounds.getEast() + 0.2) continue;
+        const point = this.map.latLngToContainerPoint([entry.lat, entry.lon]);
+        const edge = this.map.latLngToContainerPoint([entry.lat + 0.2, entry.lon + 0.2]);
+        const radiusX = Math.max(1, Math.abs(edge.x - point.x) / step);
+        const radiusY = Math.max(1, Math.abs(edge.y - point.y) / step);
+        const x = point.x / step;
+        const y = point.y / step;
+        const left = Math.max(0, Math.floor(x - radiusX));
+        const right = Math.min(width - 1, Math.ceil(x + radiusX));
+        const top = Math.max(0, Math.floor(y - radiusY));
+        const bottom = Math.min(height - 1, Math.ceil(y + radiusY));
+        for (let row = top; row <= bottom; row++) {
+          const dy = (row + 0.5 - y) / radiusY;
+          for (let column = left; column <= right; column++) {
+            const dx = (column + 0.5 - x) / radiusX;
+            const remaining = 1 - dx * dx - dy * dy;
+            if (remaining > 0) values[row * width + column] += remaining * remaining;
+          }
+        }
+      }
+      const surface = document.createElement("canvas");
+      surface.width = width;
+      surface.height = height;
+      const surfaceContext = surface.getContext("2d");
+      const image = surfaceContext.createImageData(width, height);
+      for (let i = 0; i < values.length; i++) {
+        if (!values[i]) continue;
+        image.data.set(fireKernelColor(values[i] / 1000), i * 4);
+      }
+      surfaceContext.putImageData(image, 0, 0);
+      context.drawImage(surface, 0, 0, size.x, size.y);
+    },
   });
   const fireLayer = new FireLayer().addTo(map);
 
+  for (const button of visualizationButtons) {
+    button.addEventListener("click", () => {
+      visualization = button.dataset.fireVisualization;
+      for (const item of visualizationButtons) {
+        const active = item === button;
+        item.classList.toggle("active", active);
+        item.setAttribute("aria-pressed", String(active));
+      }
+      $("fire-kernel-legend").hidden = visualization !== "kernel";
+      $("fire-legend-title").textContent = visualization === "kernel"
+        ? "FILTRAR DETECÇÕES POR IDADE" : "IDADE DA DETECÇÃO · FAIXAS EXCLUSIVAS";
+      map.closePopup();
+      if (map.hasLayer(fireLayer)) fireLayer.schedule();
+    });
+  }
+
   function showPoint(point) {
-    if (mode !== "fires" || !analysisVisible || !data) return false;
+    if (mode !== "fires" || visualization !== "points" || !analysisVisible || !data) return false;
     const bounds = map.getBounds().pad(0.02);
     let best;
     let distance = 8;

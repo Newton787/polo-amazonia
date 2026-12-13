@@ -84,6 +84,12 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   no rodapé permite reabri-lo e alterar essa escolha. Quando o armazenamento
   estiver indisponível, o diálogo informa que a preferência não pode ser salva.
 - Cabeçalho e painel: superfícies secundárias, bordas discretas e texto neutro.
+- Em focos de calor, os cartões alternam entre pontos e kernel, preservando
+  satélite, território, períodos e faixas visíveis. O kernel soma pesos
+  quárticos com raio de 0,2° e escala fixa até 1.000; a resolução da tela
+  pode alterar a aparência em relação ao QGIS. A rampa contínua vai de
+  transparente e roxo escuro a amarelo-claro; intensidades baixas podem ser
+  pouco visíveis. Não representa área queimada.
 - Avisos sobre o mapa possuem fechamento acessível; novas mensagens continuam
   sendo apresentadas e as informações essenciais permanecem nos painéis.
 - O botão de localização solicita permissão apenas ao ser acionado e mostra uma

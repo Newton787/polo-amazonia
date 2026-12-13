@@ -31,6 +31,9 @@
   <button data-fire-satellite="NOAA-20" aria-pressed="false"><span id="territory-noaa-20"></span><span id="territory-noaa-20-note"></span></button>
   <button data-fire-satellite="NOAA-21" aria-pressed="false"><span id="territory-noaa-21"></span><span id="territory-noaa-21-note"></span></button>
   <button data-fire-satellite="ambos" aria-pressed="true" class="active"><span id="territory-total"></span><span id="territory-total-source"></span></button>
+  <button data-fire-visualization="points" class="active" aria-pressed="true">Focos</button>
+  <button data-fire-visualization="kernel" aria-pressed="false">Kernel</button>
+  <div id="fire-kernel-legend" hidden><div class="fire-kernel-ramp"></div></div><span id="fire-legend-title"></span>
   <span id="map-place"></span><span id="map-description"></span>
   <section id="uc-sphere-section" hidden>
     <button data-uc-sphere="Municipal" aria-pressed="false"><span>UCs municipais</span><strong id="uc-sphere-municipal"></strong><small id="uc-sphere-municipal-note"></small></button>
@@ -45,7 +48,7 @@
   <section id="thermal-trend-section" hidden><button id="thermal-trend-back">Voltar</button><p id="thermal-trend-status"></p><div id="thermal-trend-content" hidden><div class="trend-visual" style="width: 320px"><canvas id="thermal-trend-chart"></canvas><div class="thermal-trend-dates"><span id="thermal-trend-start-date"></span><span id="thermal-trend-end-date"></span></div></div><p id="thermal-chart-error" hidden></p><div id="thermal-trend-values"></div></div></section>
   <p id="thermal-status"></p><span id="thermal-total"></span><span id="thermal-grouped"></span><span id="thermal-updated"></span>
   <script type="module">
-    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=52";
+    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=58";
     import { fireAgeBand, FIRE_AGE_BANDS } from "../assets/js/fire-age.js?v=2";
     import { calcularVariacao24h, calcularVariacaoJanela, calcularSerieMediaMovel } from "../assets/js/fire-trend.js?v=14";
     import { initThermalAnomaly, thermalInactiveOpacity, thermalSeries } from "../assets/js/thermal-anomaly.js?v=27";
@@ -223,8 +226,10 @@
       getPanes: () => ({ overlayPane: document.getElementById("overlay") }),
       on() {}, off() {}, getSize: () => ({ x: 1, y: 1 }),
       containerPointToLayerPoint: () => [0, 0],
-      getBounds: () => ({ pad() { return this; }, contains: () => pointsVisible }),
+      getBounds: () => ({ pad() { return this; }, contains: () => pointsVisible,
+        getSouth: () => -1, getNorth: () => 1, getWest: () => -1, getEast: () => 1 }),
       getZoom: () => 3, fitBounds(bounds) { fitted.push(bounds); },
+      closePopup() {},
       latLngToContainerPoint: () => ({ x: 0, y: 0, distanceTo: () => 0 }),
       hasLayer: (layer) => layers.has(layer),
       removeLayer(layer) {
@@ -594,6 +599,30 @@
       assert(Number(panes.firePane.style.zIndex) > Number(panes.territoryPane.style.zIndex) &&
         panes.firePane.querySelector("canvas") && panes.firePane.style.pointerEvents === "none",
       "Focos devem ser desenhados acima dos limites sem bloquear cliques territoriais.");
+      const kernelButton = document.querySelector('[data-fire-visualization="kernel"]');
+      const pointsButton = document.querySelector('[data-fire-visualization="points"]');
+      const fireCanvas = panes.firePane.querySelector("canvas");
+      const waitForDraw = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      assert(fireKernelColor(0).join(",") === "0,0,0,0" &&
+        fireKernelColor(0.5 / 49).map(Math.round).join(",") === "7,6,31,90" &&
+        fireKernelColor(0.5).join(",") === "190,57.5,118.5,255" &&
+        fireKernelColor(1).join(",") === "252,253,191,255" &&
+        fireKernelColor(1.5).join(",") === fireKernelColor(1).join(","),
+      "A rampa contínua deve interpolar cores e transparência e preservar o limite máximo.");
+      kernelButton.click();
+      await waitForDraw();
+      assert(kernelButton.getAttribute("aria-pressed") === "true" && pointsButton.getAttribute("aria-pressed") === "false" &&
+        !document.getElementById("fire-kernel-legend").hidden && document.querySelector(".fire-kernel-ramp").style.background.includes("linear-gradient") &&
+        fireCanvas.getContext("2d").getImageData(0, 0, 1, 1).data[3] > 0 &&
+        total() === "4", "Kernel deve exibir a densidade sem alterar as contagens.");
+      controller.setVisibleBands([]);
+      await waitForDraw();
+      assert(fireCanvas.getContext("2d").getImageData(0, 0, 1, 1).data[3] === 0,
+        "O kernel deve respeitar as faixas ocultas.");
+      controller.setVisibleBands(["6h", "12h", "24h", "3d", "7d", "15d", "30d", "90d"]);
+      pointsButton.click();
+      assert(pointsButton.getAttribute("aria-pressed") === "true" && kernelButton.getAttribute("aria-pressed") === "false" &&
+        document.getElementById("fire-kernel-legend").hidden, "A volta aos pontos deve ocultar a legenda do kernel.");
       const stateLayer = [...layers].find((layer) => layer.getLayers && layer.getLayers().some((child) => child.feature.properties.abbrev_state === "MT"));
       const state = (id) => stateLayer.getLayers().find((child) => child.feature.properties.abbrev_state === id);
       const pointer = (layer, type, x = 10) => layer.getElement().dispatchEvent(new PointerEvent(type, {

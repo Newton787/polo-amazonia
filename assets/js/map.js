@@ -1,6 +1,6 @@
 import { DISTRIBUTION_LEGEND, hexAt, hexCenter, hexVertices } from "./grid.js?v=3";
 import { prioritizeHexClicks } from "./anomaly-interaction.js";
-import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=54";
+import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=58";
 import { initThermalAnomaly } from "./thermal-anomaly.js?v=27";
 import { formatDateTime, getTimeZone, initTimeZone, onTimeZoneChange, wallTimeToInstant } from "./time-zone.js";
 import { initLayersManager } from "./layers-manager.js?v=55";
@@ -897,10 +897,17 @@ function init() {
       $("thermal-panel").hidden = !thermalMode;
       $("priority-panel").hidden = !priorityMode;
       const statistics = $("territory-statistics");
-      if (thermalMode) $("thermal-panel").insertBefore(statistics, $("thermal-count-section"));
-      else if (anomaly) $("anomaly-panel").insertBefore(statistics, $("distribution-territory-heading").closest("section"));
-      else if (priorityMode) $("priority-panel").insertBefore(statistics, $("priority-list-heading").closest("section"));
-      else $("fire-panel").insertBefore(statistics, $("trend-heading").closest("section"));
+      const countSection = $("thermal-count-section");
+      if (thermalMode) {
+        $("thermal-panel").insertBefore(statistics, $("thermal-trend-section"));
+        statistics.insertBefore(countSection, $("territory-list"));
+      } else if (anomaly) {
+        $("anomaly-panel").insertBefore(statistics, $("distribution-territory-heading").closest("section"));
+      } else if (priorityMode) {
+        $("priority-panel").insertBefore(statistics, $("priority-list-heading").closest("section"));
+      } else {
+        $("fire-panel").insertBefore(statistics, $("trend-heading").closest("section"));
+      }
       $("thermal-territory-legend").hidden = !thermalMode;
       $("thermal-territory-info").hidden = !thermalMode;
       $("fire-territory-info").hidden = mode !== "fires";
@@ -917,6 +924,7 @@ function init() {
       }
       fires.setMode(mode);
       thermal.setVisible(thermalMode);
+      countSection.hidden = !thermalMode;
       priority.setVisible(priorityMode);
       layersManager.setTerritorialMode(mode);
       if (anomaly) {
