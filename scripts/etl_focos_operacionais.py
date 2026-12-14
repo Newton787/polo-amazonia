@@ -109,7 +109,7 @@ def annual_older_urls(end):
     return months_between(start, last) if last >= start else []
 
 
-def add_annual_features(counts, ids, features, year):
+def add_annual_features(counts, ids, features, year, reference_days=None):
     for feature in features:
         properties = feature["properties"]
         timestamp = datetime.fromisoformat(properties["acq_datetime_utc"].replace("Z", "+00:00"))
@@ -123,6 +123,14 @@ def add_annual_features(counts, ids, features, year):
         local = timestamp.astimezone(ZoneInfo("America/Manaus"))
         if properties["satellite"] == "NOAA-20" and local.year == year and 10 <= local.hour < 22:
             assignments.append((local.month, "referencia"))
+            if reference_days is not None:
+                date_key = local.date().isoformat()
+                reference_days[(date_key, "total", ())] += 1
+                for kind in AREAS:
+                    reference_days[(date_key, kind, tuple(properties["areas"][kind]))] += 1
+                states = tuple(properties["areas"]["estados"])
+                for kind in STATE_CROSS_AREAS:
+                    reference_days[(date_key, f"by_state:{kind}", (states, tuple(properties["areas"][kind])))] += 1
         for month, sensor in assignments:
             counts[(month, sensor, "total", ())] += 1
             for kind in AREAS:
@@ -159,6 +167,31 @@ def annual_product(counts, end, urls):
         "coverage_note": "Dados provisórios; registros podem chegar com atraso ou ser revisados.",
         "months": months,
     }
+
+
+def annual_daily_product(counts, end):
+    local_end = end.astimezone(ZoneInfo("America/Manaus"))
+    first = datetime(end.year, 1, 1).date()
+    days = []
+    for offset in range((local_end.date() - first).days + 1):
+        day = (first + timedelta(days=offset)).isoformat()
+        days.append({
+            "date": day,
+            "reference": {
+                "total": counts[(day, "total", ())],
+                **{kind: [] for kind in AREAS},
+                "by_state": {kind: [] for kind in STATE_CROSS_AREAS},
+            },
+        })
+    for (day, kind, ids), count in sorted(counts.items()):
+        stats = days[(datetime.fromisoformat(day).date() - first).days]["reference"]
+        if kind.startswith("by_state:"):
+            stats["by_state"][kind.removeprefix("by_state:")].append(
+                [[list(ids[0]), list(ids[1])], count]
+            )
+        elif kind != "total":
+            stats[kind].append([list(ids), count])
+    return {"year": end.year, "end_utc_inclusive": end.isoformat().replace("+00:00", "Z"), "days": days}
 
 
 def window_counts(features, end):
@@ -471,8 +504,8 @@ def run(territory, output_dir, end):
         }
         (output_dir / f"focos_{label}.geojson").write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
         logging.info("%s: %s focos", label, len(selected))
-    annual_counts, annual_ids = Counter(), set()
-    add_annual_features(annual_counts, annual_ids, features, end.year)
+    annual_counts, annual_ids, reference_days = Counter(), set(), Counter()
+    add_annual_features(annual_counts, annual_ids, features, end.year, reference_days)
     del result, selected, features, records, daily, recent, older
     year_start = datetime(end.year, 1, 1, tzinfo=timezone.utc)
     annual_urls = annual_older_urls(end)
@@ -482,11 +515,15 @@ def run(territory, output_dir, end):
             expected_months=[url[-10:-4]], bbox=bbox,
         )
         older_features = enrich(older_records, boundary, layers)
-        add_annual_features(annual_counts, annual_ids, older_features, end.year)
+        add_annual_features(annual_counts, annual_ids, older_features, end.year, reference_days)
         del older_records, older_features
         logging.info("Série anual: %s", url)
     annual = annual_product(annual_counts, end, annual_urls + older_urls + daily_urls + recent_urls)
     (output_dir / "focos_mensais.json").write_text(json.dumps(annual, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+    (output_dir / "focos_anuais_diarios.json").write_text(
+        json.dumps(annual_daily_product(reference_days, end), ensure_ascii=False, separators=(",", ":"), allow_nan=False),
+        encoding="utf-8",
+    )
     (output_dir / "territorios_focos.json").write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
     export_boundaries(territory, layers, catalog, output_dir)
 

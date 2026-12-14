@@ -1,6 +1,6 @@
 import { DISTRIBUTION_LEGEND, hexAt, hexCenter, hexVertices } from "./grid.js?v=6";
 import { prioritizeHexClicks } from "./anomaly-interaction.js";
-import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=69";
+import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=72";
 import { initThermalAnomaly } from "./thermal-anomaly.js?v=33";
 import { initTimeZone } from "./time-zone.js";
 import { initLayersManager } from "./layers-manager.js?v=59";
@@ -936,7 +936,7 @@ function init() {
     button.setAttribute("aria-controls", `anomaly-major-details-${index}`);
     const name = document.createElement("span");
     name.className = "priority-area-name";
-    name.textContent = `Hexágono ${id}`;
+    name.textContent = `Célula N° ${id}`;
     const count = document.createElement("strong");
     count.className = "priority-area-count";
     count.textContent = number.format(cell.atual);
@@ -1032,14 +1032,14 @@ function init() {
         whereItems = whereItems.filter((item) => item.anomalias > 0)
           .sort((a, b) => b.anomalias - a.anomalias || a.nome.localeCompare(b.nome, "pt-BR"));
         whereStatus.textContent = whereItems.length
-          ? `${number.format(whereItems.length)} ${whereKind.toLowerCase()} com hexágonos em anomalia.`
-          : `Nenhum ${whereKind === "ESTADOS" ? "estado" : "município"} com hexágonos em anomalia neste recorte.`;
+          ? `${number.format(whereItems.length)} ${whereItems.length === 1 ? (whereKind === "ESTADOS" ? "estado" : "município") : whereKind.toLowerCase()} com células em anomalia.`
+          : `Nenhum ${whereKind === "ESTADOS" ? "estado" : "município"} com células em anomalia neste recorte.`;
         const maxAnomalies = whereItems[0]?.anomalias || 0;
         whereItems.forEach((item, index) => {
           const records = `${number.format(item.recordes)} ${item.recordes === 1 ? "recorde" : "recordes"}`;
-          const row = createAnomalyWhereRankingItem(item.nome, records, `${number.format(item.anomalias)} hex.`,
+          const row = createAnomalyWhereRankingItem(item.nome, records, `${number.format(item.anomalias)} cel.`,
             index, item.anomalias, maxAnomalies,
-            `${item.nome}: posição ${index + 1}, ${number.format(item.anomalias)} ${item.anomalias === 1 ? "hexágono" : "hexágonos"} em anomalia, ${records}.`,
+            `${item.nome}: posição ${index + 1}, ${number.format(item.anomalias)} ${item.anomalias === 1 ? "célula" : "células"} em anomalia, ${records}.`,
             () => fires.selectTerritory(item.tipo, item.id.slice(item.tipo.length + 1)));
           (index < 6 ? whereList : whereExtra).append(row);
         });
@@ -1047,8 +1047,8 @@ function init() {
         if (!whereMore.hidden) $("anomaly-where-more-label").textContent = `Ver todos (${number.format(whereItems.length)})`;
       } else {
         whereStatus.textContent = whereItems.length
-          ? `${number.format(whereItems.length)} hexágonos em anomalia no recorte. Barras: excesso de focos sobre o limite.`
-          : "Nenhum hexágono em anomalia neste recorte.";
+          ? `${number.format(whereItems.length)} células em anomalia no recorte. Barras: excesso de focos sobre o limite.`
+          : "Nenhuma célula em anomalia neste recorte.";
         const maxExcess = whereItems[0] ? whereItems[0].atual - whereItems[0].limite : 0;
         whereItems.forEach((cell, index) => {
           const verdict = cell.veredito === "atipico_recorde" ? "Recorde" : "Em anomalia";
@@ -1092,7 +1092,7 @@ function init() {
         if (!orderedIds.length) {
           const empty = document.createElement("p");
           empty.className = "status-message";
-          empty.textContent = "Nenhum hexágono em anomalia neste recorte.";
+          empty.textContent = "Nenhuma célula em anomalia neste recorte.";
           majorList.append(empty);
         }
       }

@@ -497,12 +497,17 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   tooltip, navegação por teclado e tabela acessível.
 - Distribuição mensal: barras pareadas na mesma escala, valores e variações
   frente ao mês anterior e à média; cores interpoladas vão do verde ao vermelho,
+  incluindo dezembro do ano anterior na comparação de janeiro quando disponível,
   com neutralidade de −15% a +15%. Comparações ao mês anterior são contornadas;
   as da média têm fundo preenchido e o mês parcial usa bordas tracejadas.
   O mês parcial usa listras e os meses futuros são indisponíveis. O asterisco
   identifica médias sem todos os anos desde 2012. A série mensal do ano atual
   usa apenas NOAA-20, entre 10h e 22h de Manaus, independentemente do filtro
   operacional; detalhes metodológicos têm acesso por mouse, toque e teclado.
+  Cada mês abre um gráfico com a média histórica em todos os dias do mês e
+  focos do ano corrente somente até a atualização, com último dia parcial.
+  Ambas as séries respeitam o recorte territorial; lacunas não são zeros e os
+  valores diários e anos de referência estão disponíveis em tabela.
   A evolução de focos e suas médias móveis também usam somente NOAA-20,
   independentemente do filtro operacional, com identificação visível.
 - Mapa: controles Leaflet, avisos e atribuição compatíveis com o tema, sem

@@ -50,7 +50,7 @@
   <section id="thermal-trend-section" hidden><button id="thermal-trend-back">Voltar</button><p id="thermal-trend-status"></p><div id="thermal-trend-content" hidden><div class="trend-visual" style="width: 320px"><canvas id="thermal-trend-chart"></canvas><div class="thermal-trend-dates"><span id="thermal-trend-start-date"></span><span id="thermal-trend-end-date"></span></div></div><p id="thermal-chart-error" hidden></p><div id="thermal-trend-values"></div></div></section>
   <p id="thermal-status"></p><span id="thermal-total"></span><span id="thermal-grouped"></span><span id="thermal-updated"></span>
   <script type="module">
-    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=69";
+    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=72";
     import { fireAgeBand, fireDisplayAgeBand, FIRE_AGE_BANDS, FIRE_DISPLAY_AGE_BANDS } from "../assets/js/fire-age.js?v=4";
     import { calcularVariacao24h, calcularVariacaoJanela, calcularSerieMediaMovel } from "../assets/js/fire-trend.js?v=14";
     import { initThermalAnomaly, thermalInactiveOpacity, thermalSeries } from "../assets/js/thermal-anomaly.js?v=33";
@@ -133,7 +133,7 @@
       annualSatellites[sensor] = makeStats(features);
     }
     const annual = {
-      year: annualYear, end_utc_inclusive: `${annualYear}-01-31T23:59:00Z`,
+      year: annualYear, end_utc_inclusive: `${annualYear}-01-08T23:59:00Z`,
       months: [{ month: 1, satellites: annualSatellites, reference: annualSatellites["NOAA-20"] }],
     };
     const bands = ["6h", "12h", "24h", "3d", "7d", "15d", "30d", "90d"].map((window, index) => {
@@ -184,10 +184,28 @@
         })),
       })),
     };
+    const annualDaily = {
+      year: annualYear, end_utc_inclusive: annual.end_utc_inclusive,
+      days: Array.from({ length: 8 }, (_, index) => ({
+        date: `${annualYear}-01-${String(index + 1).padStart(2, "0")}`,
+        reference: annualSatellites["NOAA-20"],
+      })),
+    };
+    const historicalDaily = {
+      first_year: 2012, last_year: annualYear - 1, timezone: "America/Manaus",
+      months: Array.from({ length: 12 }, (_, index) => ({
+        month: index + 1,
+        days: Array.from({ length: new Date(Date.UTC(2000, index + 1, 0)).getUTCDate() }, (_, offset) => ({
+          day: offset + 1, years: [annualYear - 2, annualYear - 1], sum: annualSatellites["NOAA-20"],
+        })),
+      })),
+    };
     const requestedWindows = [];
     window.fetch = async (path) => {
       let payload = fires;
-      if (path.includes("focos_mensais")) payload = annual;
+      if (path.includes("focos_anuais_diarios")) payload = annualDaily;
+      else if (path.includes("focos_medias_diarias")) payload = historicalDaily;
+      else if (path.includes("focos_mensais")) payload = annual;
       else if (path.includes("focos_contagens")) payload = periodCounts;
       else if (path.includes("focos_diarios")) payload = daily;
       else if (path.includes("focos_historicos")) payload = historical;
@@ -505,6 +523,35 @@
       "A seleção inicial deve carregar 3d com somente as quatro primeiras faixas ativas.");
       const currentMonthly = () => document.querySelector("#monthly-list .monthly-value-current")?.firstChild?.textContent;
       const currentTrend = () => Chart.getChart(document.getElementById("trend-chart")).data.datasets[1].data.at(-1);
+      const january = () => document.querySelector("#monthly-list .monthly-row");
+      document.querySelector("#monthly-list .monthly-card-button").click();
+      const monthChart = Chart.getChart(document.querySelector(".monthly-card-details canvas"));
+      assert(monthChart.data.labels.length === 31 &&
+        monthChart.data.datasets[0].data.slice(0, 8).every((value) => value === 2) &&
+        monthChart.data.datasets[0].data.slice(8).every((value) => value === null) &&
+        monthChart.data.datasets[1].data.every((value) => value === 1) &&
+        document.querySelector(".monthly-card-details").textContent.includes("Último dia parcial"),
+      "A média deve cobrir o mês completo e os focos apenas os dias já registrados.");
+      document.querySelector(".monthly-card-close").click();
+      assert(document.querySelector("#monthly-list .monthly-card-button").getAttribute("aria-expanded") === "false" &&
+        document.activeElement === document.querySelector("#monthly-list .monthly-card-button"),
+      "O botão de minimizar deve fechar o gráfico e devolver o foco ao cartão.");
+      annual.end_utc_inclusive = `${annualYear}-01-31T23:59:00Z`;
+      const previousYear = historical.years.at(-1);
+      const originalDecember = previousYear.months[11].reference;
+      previousYear.months[11].reference = { ...historical.years.at(-2).months[0].reference, sensor: "NOAA-20" };
+      refreshSatellite();
+      assert(january().querySelector(".monthly-badge-previous").textContent === "-50%" &&
+        january().getAttribute("aria-label").includes(`Dezembro de ${annualYear - 1}: 4 focos (NOAA-20)`),
+      "Janeiro deve comparar com dezembro anterior e identificar a contagem e o sensor.");
+      previousYear.months[11].reference = { ...emptyStats(), sensor: "NOAA-20", available: true, observed_days: 31 };
+      refreshSatellite();
+      assert(january().querySelector(".monthly-badge-previous").textContent === "Novo",
+        "Dezembro com zero focos deve gerar Novo quando janeiro tiver focos.");
+      previousYear.months[11].reference = originalDecember;
+      refreshSatellite();
+      assert(january().querySelector(".monthly-badge-previous").textContent === "—",
+        "Dezembro indisponível não deve ser tratado como zero.");
       assert(currentMonthly() === "2", "A distribuição mensal deve usar apenas NOAA-20.");
       assert(currentTrend() === 2, "A evolução comparada à média deve usar apenas NOAA-20.");
       selectSatellite("NOAA-21");

@@ -751,7 +751,20 @@ button, a { transition: color var(--transition-fast), background-color var(--tra
 .monthly-legend-current { background: #ef4444; }
 .monthly-legend-average { background: #f59e0b; }
 .monthly-columns { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-top: 10px; color: #9ca3af; font-size: 11px; line-height: 1.2; }
-.monthly-list { display: grid; gap: 14px; margin-top: 6px; }
+.monthly-list { display: grid; gap: 6px; margin-top: 6px; }
+.monthly-card-button { display: block; width: 100%; padding: 10px 8px; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.monthly-card-button:hover { background: var(--bg-elevated); }
+.monthly-card-button:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -3px; }
+.monthly-card-details { padding: 12px; border-top: 1px solid var(--border-subtle); background: var(--bg-secondary); }
+.monthly-card-details[hidden] { display: none; }
+.monthly-card-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.monthly-card-details h3 { margin: 0; color: var(--text-primary); font-size: 15px; }
+.monthly-card-details h3::first-letter { text-transform: uppercase; }
+.monthly-card-close { min-width: 36px; min-height: 36px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: 22px; cursor: pointer; }
+.monthly-card-close:hover { background: var(--bg-hover); color: var(--text-primary); }
+.monthly-card-close:focus-visible { outline: 2px solid var(--text-secondary); outline-offset: -2px; }
+.monthly-card-details .trend-legend { justify-content: flex-start; }
+.monthly-card-details .trend-details { overflow-x: auto; }
 .monthly-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) 64px; align-items: center; gap: 8px; color: #e5e7eb; }
 .monthly-name { font-size: 13px; font-weight: 500; text-transform: capitalize; }
 .monthly-bars, .monthly-badges { display: grid; gap: 4px; min-width: 0; }

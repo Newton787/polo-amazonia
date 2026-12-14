@@ -170,6 +170,12 @@ export function initOperationalFires(map, L) {
   let periodData;
   let dailyData;
   let dailyError;
+  let annualDailyData;
+  let historicalDailyData;
+  let annualDailyError;
+  let historicalDailyError;
+  let expandedMonth = null;
+  let monthlyChart;
   let currentWindow = "3d";
   let satellite = "ambos";
   const selectedBands = new Set(FIRE_AGE_BANDS.slice(0, 4).map((band) => band.key));
@@ -942,6 +948,8 @@ export function initOperationalFires(map, L) {
 
   function renderAnnual() {
     const list = $("monthly-list");
+    monthlyChart?.destroy();
+    monthlyChart = undefined;
     list.replaceChildren();
     if (!annualData) return;
     const localEnd = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
@@ -952,6 +960,8 @@ export function initOperationalFires(map, L) {
       const month = annualData.months[index];
       return month && index < currentMonth ? countSelection(month.reference) : null;
     });
+    const december = historicalData?.years.find((year) => year.year === annualData.year - 1)?.months[11].reference;
+    const previousDecember = december?.available ? countSelection(december) : null;
     const averages = values.map((_, index) => {
       if (!historicalData) return null;
       const years = historicalData.years.filter((year) => year.months[index].reference.available);
@@ -1022,7 +1032,12 @@ export function initOperationalFires(map, L) {
         const end = partial ? Date.parse(annualData.end_utc_inclusive) : Date.UTC(annualData.year, index + 1, 1, 4);
         row.title += ` Período no fuso ${getTimeZone()}: ${formatDateTime(start)} – ${formatDateTime(end)} (${partial ? "fim inclusivo" : "fim exclusivo"}).`;
       }
-      const previous = calcularVariacaoMensal(value, index ? values[index - 1] : null);
+      if (index === 0) {
+        row.title += previousDecember == null
+          ? ` Dezembro de ${annualData.year - 1}: dados indisponíveis.`
+          : ` Dezembro de ${annualData.year - 1}: ${formatNumber.format(previousDecember)} focos (${december.sensor}).`;
+      }
+      const previous = calcularVariacaoMensal(value, index ? values[index - 1] : previousDecember);
       const reference = calcularVariacaoMensal(
         value == null || !average?.years.length ? null : value * average.years.length,
         average?.sum,
@@ -1045,12 +1060,139 @@ export function initOperationalFires(map, L) {
       averageTrack.append(averageScale);
       bars.append(currentTrack, averageTrack);
       row.append(name, bars, badges);
-      list.append(row);
+      const card = document.createElement("div");
+      card.className = "priority-area-item monthly-card";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "monthly-card-button";
+      button.setAttribute("aria-expanded", String(expandedMonth === index));
+      button.setAttribute("aria-label", `${row.getAttribute("aria-label")} ${expandedMonth === index ? "Fechar" : "Abrir"} gráfico diário.`);
+      button.append(row);
+      const panel = document.createElement("div");
+      panel.className = "monthly-card-details";
+      panel.hidden = expandedMonth !== index;
+      card.classList.toggle("is-expanded", expandedMonth === index);
+      card.append(button, panel);
+      list.append(card);
+      button.addEventListener("click", () => {
+        expandedMonth = expandedMonth === index ? null : index;
+        renderAnnual();
+        list.querySelectorAll(".monthly-card-button")[index].focus();
+      });
+      if (expandedMonth === index) renderMonthlyDaily(panel, index, name.textContent);
     });
     $("monthly-status").textContent = `${annualData.year} · até ${formatDateTime(annualData.end_utc_inclusive)} (${getTimeZone()})`;
     $("monthly-legend-average-label").textContent = `Média mensal de referência (2012–${annualData.year - 1})`;
     if (historicalData) {
       $("monthly-baseline-note").textContent = monthlyReferenceNote(annualData.year);
+    }
+
+    function renderMonthlyDaily(panel, index, name) {
+      const heading = document.createElement("h3");
+      heading.textContent = `${name} de ${annualData.year}`;
+      const headingBar = document.createElement("div");
+      headingBar.className = "monthly-card-detail-heading";
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "monthly-card-close";
+      close.textContent = "−";
+      close.setAttribute("aria-label", `Minimizar gráfico de ${name}`);
+      close.addEventListener("click", () => {
+        expandedMonth = null;
+        renderAnnual();
+        list.querySelectorAll(".monthly-card-button")[index].focus();
+      });
+      headingBar.append(heading, close);
+      const note = document.createElement("p");
+      note.className = "status-message";
+      const errors = [];
+      if (historicalDailyError) errors.push(`Média diária indisponível: ${historicalDailyError}`);
+      else if (!historicalDailyData) errors.push("Carregando média diária histórica…");
+      if (annualDailyError) errors.push(`Focos diários indisponíveis: ${annualDailyError}`);
+      else if (!annualDailyData) errors.push("Carregando focos diários…");
+      else if (annualDailyData.end_utc_inclusive !== annualData.end_utc_inclusive) {
+        errors.push("Focos diários indisponíveis: os dados foram atualizados. Recarregue a página.");
+      }
+      const localEnd = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Manaus", year: "numeric", month: "numeric",
+      }).formatToParts(new Date(annualData.end_utc_inclusive)).map((part) => [part.type, part.value]));
+      const partial = Number(localEnd.year) === annualData.year && Number(localEnd.month) === index + 1;
+      note.textContent = `${errors.join(" ")}${partial && annualDailyData ? " Último dia parcial; dados provisórios." : ""}`.trim();
+      note.classList.toggle("error", Boolean(historicalDailyError || annualDailyError));
+      panel.append(headingBar, note);
+      const length = new Date(Date.UTC(annualData.year, index + 1, 0)).getUTCDate();
+      const historicDays = historicalDailyData?.months[index].days;
+      const currentValid = annualDailyData && annualDailyData.end_utc_inclusive === annualData.end_utc_inclusive;
+      const current = new Map(currentValid ? annualDailyData.days.map((item) => [item.date, item.reference]) : []);
+      const days = Array.from({ length }, (_, offset) => {
+        const day = offset + 1;
+        const date = `${annualData.year}-${String(index + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        const historic = historicDays?.[offset];
+        return {
+          day,
+          value: current.has(date) ? countSelection(current.get(date)) : null,
+          mean: historic?.years.length ? countSelection(historic.sum) / historic.years.length : null,
+          years: historic?.years || [],
+        };
+      });
+      const legend = document.createElement("div");
+      legend.className = "trend-legend";
+      legend.innerHTML = '<span><i class="trend-daily"></i>Focos diários</span><span><i class="trend-mean"></i>Média histórica diária</span>';
+      const visual = document.createElement("div");
+      visual.className = "trend-visual";
+      const canvas = document.createElement("canvas");
+      canvas.className = "trend-chart";
+      canvas.setAttribute("role", "img");
+      canvas.setAttribute("aria-label", `Focos diários e média histórica diária em ${name} de ${annualData.year}. Valores na tabela abaixo.`);
+      visual.append(canvas);
+      const details = document.createElement("details");
+      details.className = "trend-details";
+      const summary = document.createElement("summary");
+      summary.textContent = "Ver valores diários";
+      const table = document.createElement("table");
+      const header = table.createTHead().insertRow();
+      for (const label of ["Dia", "Focos", "Média histórica", "Anos"]) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        cell.textContent = label;
+        header.append(cell);
+      }
+      const body = table.createTBody();
+      const decimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+      for (const day of days) {
+        const row = body.insertRow();
+        for (const text of [day.day, day.value == null ? "—" : formatNumber.format(day.value),
+          day.mean == null ? "—" : decimal.format(day.mean), day.years.join(", ") || "—"]) {
+          row.insertCell().textContent = text;
+        }
+      }
+      details.append(summary, table);
+      panel.append(legend, visual, details);
+      if (typeof Chart === "undefined") {
+        note.textContent += " Gráfico indisponível; consulte a tabela.";
+        return;
+      }
+      monthlyChart = new Chart(canvas, {
+        type: "line",
+        data: {
+          labels: days.map((day) => String(day.day).padStart(2, "0")),
+          datasets: [
+            { label: "Focos diários", data: days.map((day) => day.value), borderColor: "#ef4444",
+              backgroundColor: "rgba(239,68,68,.16)", fill: true, tension: .2, pointRadius: 2, spanGaps: false },
+            { label: "Média histórica diária", data: days.map((day) => day.mean), borderColor: "#f59e0b",
+              fill: false, tension: .2, pointRadius: 0, spanGaps: false },
+          ],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#9ca3af", maxTicksLimit: 8 }, grid: { display: false } },
+            y: { beginAtZero: true, ticks: { color: "#9ca3af" }, grid: { color: "rgba(255,255,255,.08)" } },
+          },
+        },
+      });
     }
   }
 
@@ -1198,6 +1340,54 @@ export function initOperationalFires(map, L) {
       status.textContent = `Média histórica indisponível: ${error.message}`;
       renderAnnual();
     }
+  }
+
+  async function loadMonthlyDaily() {
+    try {
+      const next = await fetchJSON("./data/live/focos_anuais_diarios.json");
+      const end = new Date(next.end_utc_inclusive);
+      if (!Number.isInteger(next.year) || Number.isNaN(end.getTime()) || end.getUTCFullYear() !== next.year ||
+          !Array.isArray(next.days) || next.days.some((day, index) =>
+            day.date !== new Date(Date.UTC(next.year, 0, index + 1)).toISOString().slice(0, 10) ||
+            !validStats(day.reference))) {
+        throw new Error("Formato dos focos diários inválido.");
+      }
+      const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Manaus", year: "numeric", month: "numeric", day: "numeric",
+      }).formatToParts(end).map((part) => [part.type, part.value]));
+      const expected = Number(parts.year) === next.year
+        ? (Date.UTC(next.year, Number(parts.month) - 1, Number(parts.day)) - Date.UTC(next.year, 0, 1)) / 86400000 + 1 : 0;
+      if (next.days.length !== expected) throw new Error("Período dos focos diários incompleto.");
+      annualDailyData = next;
+      annualDailyError = undefined;
+    } catch (error) {
+      annualDailyData = undefined;
+      annualDailyError = error.message;
+    }
+    renderAnnual();
+  }
+
+  async function loadDailyAverage() {
+    try {
+      const next = await fetchJSON("./data/live/focos_medias_diarias.json");
+      const year = new Date().getUTCFullYear();
+      if (next.first_year !== 2012 || next.last_year !== year - 1 || next.timezone !== "America/Manaus" ||
+          !Array.isArray(next.months) || next.months.length !== 12 || next.months.some((month, index) =>
+            month.month !== index + 1 || !Array.isArray(month.days) ||
+            month.days.length !== new Date(Date.UTC(2000, index + 1, 0)).getUTCDate() ||
+            month.days.some((day, offset) => day.day !== offset + 1 || !validStats(day.sum) ||
+              !Array.isArray(day.years) || day.years.some((value, i) =>
+                !Number.isInteger(value) || value < next.first_year || value > next.last_year ||
+                (i > 0 && value <= day.years[i - 1]))))) {
+        throw new Error("Formato da média diária histórica inválido.");
+      }
+      historicalDailyData = next;
+      historicalDailyError = undefined;
+    } catch (error) {
+      historicalDailyData = undefined;
+      historicalDailyError = error.message;
+    }
+    renderAnnual();
   }
 
   async function loadAnnual() {
@@ -1777,6 +1967,8 @@ export function initOperationalFires(map, L) {
   loadDaily();
   loadAnnual();
   loadHistorical();
+  loadMonthlyDaily();
+  loadDailyAverage();
   return {
     getSelectionBounds() {
       if (selection.kind === "amazonia") return stateLayer ? stateLayer.getBounds() : L.latLngBounds(AMAZONIA_BOUNDS);

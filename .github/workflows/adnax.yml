@@ -104,7 +104,7 @@ jobs:
     needs: atualizar
     if: always() && (needs.atualizar.result == 'success' || needs.atualizar.result == 'skipped')
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -143,7 +143,7 @@ jobs:
           gh release download polo-territorios-v1 --pattern territorios_operacionais.gpkg.gz --dir data/cache
           gzip -dc data/cache/territorios_operacionais.gpkg.gz > data/cache/territorios_operacionais.gpkg
           python -c "import sqlite3; c=sqlite3.connect('data/cache/territorios_operacionais.gpkg'); result=c.execute('PRAGMA integrity_check').fetchone()[0]; c.close(); assert result == 'ok', result"
-      - name: Preparar médias mensais históricas
+      - name: Preparar médias históricas mensais e diárias
         shell: bash
         run: |
           set -euo pipefail
@@ -152,18 +152,18 @@ jobs:
           gh release view "$tag" --json assets --jq '.assets[].name' > data/cache/historico-assets.txt
           year="$(date -u +%Y)"
           for ((y=2012; y<year; y++)); do
-            asset="focos_historicos_v4_${y}.json.gz"
+            asset="focos_historicos_diarios_v1_${y}.json.gz"
             if grep -Fxq "$asset" data/cache/historico-assets.txt; then
               gh release download "$tag" --pattern "$asset" --dir data/cache/historico-mensal
-              if python -c 'import gzip,json,sys; sys.exit(0 if json.load(gzip.open(sys.argv[1], "rt", encoding="utf-8")).get("version") == 4 else 1)' "data/cache/historico-mensal/$asset"; then
+              if python -c 'import gzip,json,sys; item=json.load(gzip.open(sys.argv[1], "rt", encoding="utf-8")); sys.exit(0 if item.get("version") == 1 and len(item.get("days", [])) == 12 else 1)' "data/cache/historico-mensal/$asset"; then
                 continue
               fi
               rm "data/cache/historico-mensal/$asset"
             fi
-            python scripts/historico_focos_mensais.py --territory data/cache/territorios_operacionais.gpkg --download-year "$y" --output-dir data/cache/historico-mensal
+            python scripts/historico_focos_mensais.py --territory data/cache/territorios_operacionais.gpkg --download-year "$y" --output-dir data/cache/historico-mensal --daily
             gh release upload "$tag" "data/cache/historico-mensal/$asset" --clobber
           done
-          python scripts/historico_focos_mensais.py --territory data/cache/territorios_operacionais.gpkg --combine data/cache/historico-mensal --current-year "$year" --output-dir data/live
+          python scripts/historico_focos_mensais.py --territory data/cache/territorios_operacionais.gpkg --combine data/cache/historico-mensal --current-year "$year" --output-dir data/live --daily
       - name: Atualizar focos operacionais
         run: python scripts/etl_focos_operacionais.py --territory data/cache/territorios_operacionais.gpkg --output-dir data/live
       - name: Gerar áreas prioritárias experimentais
@@ -210,7 +210,7 @@ jobs:
           cp data/live/areas_prioritarias.geojson _site/data/live/
           cp data/live/focos_areas_prioritarias.json _site/data/live/
           cp data/live/vento.json data/live/vento_850.json _site/data/live/
-          cp data/live/focos_*.geojson data/live/focos_contagens.json data/live/focos_diarios.json data/live/focos_mensais.json data/live/focos_historicos.json data/live/limites_estados.geojson data/live/limites_municipios.geojson data/live/limites_ucs.geojson data/live/limites_tis.geojson data/live/territorios_focos.json _site/data/live/
+          cp data/live/focos_*.geojson data/live/focos_contagens.json data/live/focos_diarios.json data/live/focos_anuais_diarios.json data/live/focos_mensais.json data/live/focos_historicos.json data/live/focos_medias_diarias.json data/live/limites_estados.geojson data/live/limites_municipios.geojson data/live/limites_ucs.geojson data/live/limites_tis.geojson data/live/territorios_focos.json _site/data/live/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

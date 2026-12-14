@@ -129,10 +129,13 @@
           doc.getElementById("anomaly-territory-records").textContent === "3" &&
           doc.getElementById("anomaly-territory-areas").textContent === "1",
         "O painel territorial deve usar os produtos atuais de células e áreas.");
+        assert(doc.getElementById("anomaly-where-status").textContent === "1 estado com células em anomalia.",
+          "O resumo deve indicar os estados com células em anomalia.");
         let stateRow = doc.querySelector("#anomaly-where-list .territory-rank-item");
         assert(stateRow && stateRow.querySelector(".territory-rank-position").textContent === "01" &&
           stateRow.style.getPropertyValue("--bar-width") === "100%" &&
-          stateRow.getAttribute("aria-label").includes("3 hexágonos em anomalia, 3 recordes"),
+          stateRow.getAttribute("aria-label").includes("3 células em anomalia, 3 recordes") &&
+          stateRow.querySelector(".territory-rank-count").textContent === "3 cel.",
         "O ranking territorial deve preservar as contagens e usar posição e barra proporcionais.");
         assert(requests.some((url) => url.includes("anomalia_celulas_completo_7d.json")) &&
           !requests.some((url) => /anomalia_local_|distribuicao_focos_/.test(url)),
@@ -140,6 +143,8 @@
 
         await waitFor(() => doc.querySelectorAll("#anomaly-major-list .priority-spark-line").length === 3);
         const firstCard = doc.querySelector("#anomaly-major-list .priority-area-button");
+        assert(firstCard.querySelector(".priority-area-name").textContent === `Célula N° ${ids[0]}`,
+          "O identificador da célula deve ser apresentado com N°.");
         assert(firstCard.querySelectorAll("polyline").length === 1 &&
           !firstCard.textContent.includes("/ 5") && firstCard.textContent.includes("Soma móvel"),
         "O cartão deve exibir apenas focos e uma linha de soma móvel, sem limite.");

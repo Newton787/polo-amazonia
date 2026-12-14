@@ -72,6 +72,30 @@ python -m pip install -r requirements.txt
 Os scripts de processamento também dependem das fontes e dos limites
 territoriais apropriados, descritos nas opções de cada ferramenta.
 
+Para preparar as médias históricas diárias com arquivos CSV anuais locais
+e o GeoPackage territorial operacional, gere primeiro os dados por ano e
+depois combine-os (exemplo para o ano corrente de 2026):
+
+```powershell
+python scripts\historico_focos_mensais.py --territory data\cache\territorios_operacionais.gpkg --input-dir data\raw --years 2012 2013 2014 2015 2016 2017 2018 2019 2020 2021 2022 2023 2024 2025 --output-dir data\cache\medias-diarias --daily
+python scripts\historico_focos_mensais.py --territory data\cache\territorios_operacionais.gpkg --combine data\cache\medias-diarias --current-year 2026 --output-dir data\live --daily
+```
+
+Os arquivos `focos_historicos.json` e `focos_medias_diarias.json` são gerados
+das mesmas fontes. O segundo contém a soma e os anos válidos por dia
+do calendário; para calcular a média de um recorte, divida a soma desse recorte
+pelo número de anos. São incluídos apenas meses com a cobertura exigida pela
+série mensal; 29 de fevereiro usa somente anos bissextos válidos. A série usa
+NPP-375 até 2020 e NOAA-20 a partir de 2021, das 10h às 22h em Manaus.
+Esses satélites não são equivalentes. O processamento requer também a
+cobertura UTC do primeiro dia do ano seguinte para fechar dezembro. O workflow
+reutiliza agregados anuais e processa anos ausentes antes de publicar.
+
+A série diária do ano corrente é produzida pelo processo de focos operacionais
+em `focos_anuais_diarios.json`. Ela usa NOAA-20 na mesma janela local e contém
+somente dias até a atualização, incluindo o dia corrente parcial. A interface
+exige que essa série corresponda à atualização dos totais mensais.
+
 ## Testes
 
 Os testes Python podem ser executados com:

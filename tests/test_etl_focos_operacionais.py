@@ -1,3 +1,4 @@
+import calendar
 import unittest
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
@@ -13,13 +14,18 @@ import geopandas as gpd
 from pyproj import Transformer
 from shapely.geometry import box
 
-from scripts.etl_focos_operacionais import add_annual_features, annual_product, annual_older_urls, daily_counts, enrich, load_records, merge_sources, monthly_urls, run, source_urls, window_counts
-from scripts.historico_focos_mensais import aggregate_year, combine, main as historical_main, territory_hash
+from scripts.etl_focos_operacionais import add_annual_features, annual_daily_product, annual_product, annual_older_urls, daily_counts, enrich, load_records, merge_sources, monthly_urls, run, source_urls, window_counts
+from scripts.historico_focos_mensais import aggregate_year, combine, combine_daily, main as historical_main, territory_hash
 from scripts.prepare_base_layers import prepare
 from tests import test_prepare_base_layers
 
 
 class OperationalFireTests(unittest.TestCase):
+    def test_annual_daily_new_year_before_manaus_midnight(self):
+        result = annual_daily_product(Counter(), datetime(2026, 1, 1, 3, tzinfo=timezone.utc))
+        self.assertEqual(result["year"], 2026)
+        self.assertEqual(result["days"], [])
+
     def setUp(self):
         self.end = datetime(2026, 12, 7, 7, 30, tzinfo=timezone.utc)
 
@@ -247,7 +253,14 @@ outside,5,-54,NOAA-21,2026-12-07 06:00:00,
             self.assertEqual(daily["current_day"]["date"], "2026-12-07")
             self.assertEqual(daily["current_day"]["satellites"]["NOAA-20"]["total"], 2)
             annual = json.loads((root / "live" / "focos_mensais.json").read_text(encoding="utf-8"))
+            annual_days = json.loads((root / "live" / "focos_anuais_diarios.json").read_text(encoding="utf-8"))
             self.assertEqual(annual["year"], 2026)
+            self.assertEqual(annual_days["days"][-1]["date"], "2026-12-07")
+            for month in range(1, 13):
+                self.assertEqual(
+                    sum(day["reference"]["total"] for day in annual_days["days"] if int(day["date"][5:7]) == month),
+                    annual["months"][month - 1]["reference"]["total"],
+                )
             self.assertEqual(len(annual["months"]), 12)
             self.assertEqual(annual["months"][0]["satellites"]["NOAA-20"]["total"], 1)
             self.assertEqual(annual["months"][8]["satellites"]["NOAA-20"]["total"], 2)
@@ -284,7 +297,7 @@ outside,5,-54,NOAA-21,2026-12-07 06:00:00,
             lines += [f"2019-02-{day:02d} 14:00:00,NPP-375,0,-52" for day in range(1, 29)]
             lines += ["2019-02-01 01:59:00,NPP-375,0,-54", "2019-02-01 02:00:00,NPP-375,0,-54"]
             path.write_text("\n".join(lines), encoding="utf-8")
-            result = aggregate_year([(path, date(2019, 1, 1), date(2019, 12, 31))], 2019, boundary, layers)
+            result = aggregate_year([(path, date(2019, 1, 1), date(2019, 12, 31))], 2019, boundary, layers, include_daily=True)
         january = result["months"][0]["reference"]
         self.assertTrue(january["available"])
         self.assertEqual(january["sensor"], "NPP-375")
@@ -294,6 +307,46 @@ outside,5,-54,NOAA-21,2026-12-07 06:00:00,
         self.assertTrue(february["available"])
         self.assertEqual(february["total"], 0)
         self.assertFalse(result["months"][2]["reference"]["available"])
+        self.assertEqual(result["days"][0][30]["total"], 2)
+        self.assertEqual(result["days"][0][30]["ucs"], [[["a", "b"], 2]])
+        self.assertEqual(result["days"][0][30]["by_state"]["ucs"], [[[["a", "b"], ["a", "b"]], 2]])
+        self.assertEqual(result["days"][1][0]["total"], 0)
+
+    def test_daily_historical_mean_excludes_unavailable_months_and_handles_leap_day(self):
+        boundary = box(0, 0, 1, 1)
+        layers = {kind: gpd.GeoDataFrame({"area_id": ["1"]}, geometry=[boundary], crs=5880)
+                  for kind in ("estados", "municipios", "ucs", "tis")}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for year in (2012, 2013):
+                stats = {
+                    "total": year - 2010,
+                    **{kind: [[["1"], year - 2010]] for kind in ("estados", "municipios", "ucs", "tis")},
+                    "by_state": {kind: [[[["1"], ["1"]], year - 2010]] for kind in ("municipios", "ucs", "tis")},
+                }
+                item = {
+                    "year": year, "version": 1, "territory_sha256": territory_hash(boundary, layers),
+                    "months": [{"reference": {"available": month != 1 or year == 2012}} for month in range(1, 13)],
+                    "days": [[stats for _ in range(calendar.monthrange(year, month)[1])] for month in range(1, 13)],
+                }
+                with gzip.open(root / f"focos_historicos_diarios_v1_{year}.json.gz", "wt", encoding="utf-8") as file:
+                    json.dump(item, file)
+            with patch("scripts.historico_focos_mensais.load_areas", return_value=(boundary, layers, {})):
+                combine_daily(root, None, root, 2014)
+            result = json.loads((root / "focos_medias_diarias.json").read_text(encoding="utf-8"))
+            monthly = json.loads((root / "focos_historicos.json").read_text(encoding="utf-8"))
+        self.assertEqual([item["year"] for item in monthly["years"]], [2012, 2013])
+        self.assertTrue(monthly["years"][0]["months"][0]["reference"]["available"])
+        self.assertFalse(monthly["years"][1]["months"][0]["reference"]["available"])
+        self.assertNotIn("days", monthly["years"][0])
+        january = result["months"][0]["days"][0]
+        self.assertEqual(january["years"], [2012])
+        self.assertEqual(january["mean_total"], 2)
+        february = result["months"][1]["days"]
+        self.assertEqual(february[0]["mean_total"], 2.5)
+        self.assertEqual(february[0]["sum"]["ucs"], [[["1"], 5]])
+        self.assertEqual(february[0]["sum"]["by_state"]["ucs"], [[[["1"], ["1"]], 5]])
+        self.assertEqual(february[28]["years"], [2012])
 
     def test_historical_snapshots_must_match_territory(self):
         boundary = box(0, 0, 1, 1)

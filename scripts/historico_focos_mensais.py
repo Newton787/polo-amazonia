@@ -28,8 +28,9 @@ else:
     from etl_focos_operacionais import AREAS, STATE_CROSS_AREAS, DAILY_URL, MONTHLY_URL, load_areas
 
 
-def aggregate_year(paths, year, boundary, layers):
+def aggregate_year(paths, year, boundary, layers, include_daily=False):
     counts = Counter()
+    daily_counts = Counter()
     observed = defaultdict(set)
     declared = set()
     bounds = gpd.GeoSeries([boundary], crs="EPSG:5880").to_crs("EPSG:4326").total_bounds
@@ -55,6 +56,8 @@ def aggregate_year(paths, year, boundary, layers):
             if chunk.empty:
                 continue
             chunk["month"] = local.loc[mask].dt.month
+            if include_daily:
+                chunk["day"] = local.loc[mask].dt.day
             for month, dates in chunk.assign(day=local.loc[mask].dt.date).groupby("month")["day"]:
                 observed[int(month)].update(dates)
             for name in ("latitude", "longitude"):
@@ -72,6 +75,9 @@ def aggregate_year(paths, year, boundary, layers):
                 continue
             for month, count in points.groupby("month").size().items():
                 counts[(int(month), "total", ())] += int(count)
+            if include_daily:
+                for (month, day), count in points.groupby(["month", "day"]).size().items():
+                    daily_counts[(int(month), int(day), "total", ())] += int(count)
             memberships_by_kind = {}
             for kind, frame in layers.items():
                 joined = gpd.sjoin(points[["geometry"]], frame[["area_id", "geometry"]], how="inner", predicate="intersects")
@@ -79,12 +85,15 @@ def aggregate_year(paths, year, boundary, layers):
                 for index, area in joined["area_id"].items():
                     memberships[index].add(area)
                 memberships_by_kind[kind] = memberships
-                groups = points[["month"]].copy()
+                groups = points[["month", "day"] if include_daily else ["month"]].copy()
                 groups["ids"] = [tuple(sorted(memberships.get(index, ()))) for index in groups.index]
                 for (month, ids), count in groups.groupby(["month", "ids"]).size().items():
                     counts[(int(month), kind, ids)] += int(count)
+                if include_daily:
+                    for (month, day, ids), count in groups.groupby(["month", "day", "ids"]).size().items():
+                        daily_counts[(int(month), int(day), kind, ids)] += int(count)
             for kind in STATE_CROSS_AREAS:
-                groups = points[["month"]].copy()
+                groups = points[["month", "day"] if include_daily else ["month"]].copy()
                 groups["ids"] = [
                     (
                         tuple(sorted(memberships_by_kind["estados"].get(index, ()))),
@@ -94,6 +103,9 @@ def aggregate_year(paths, year, boundary, layers):
                 ]
                 for (month, ids), count in groups.groupby(["month", "ids"]).size().items():
                     counts[(int(month), f"by_state:{kind}", ids)] += int(count)
+                if include_daily:
+                    for (month, day, ids), count in groups.groupby(["month", "day", "ids"]).size().items():
+                        daily_counts[(int(month), int(day), f"by_state:{kind}", ids)] += int(count)
         logging.info("Histórico %s: %s", year, path)
     months = []
     for month in range(1, 13):
@@ -117,7 +129,29 @@ def aggregate_year(paths, year, boundary, layers):
             )
         elif kind != "total":
             months[month - 1]["reference"][kind].append([list(ids), count])
-    return {"year": year, "months": months}
+    result = {"year": year, "months": months}
+    if include_daily:
+        days = []
+        for month in range(1, 13):
+            daily_month = []
+            for day in range(1, calendar.monthrange(year, month)[1] + 1):
+                stats = {
+                    "total": daily_counts[(month, day, "total", ())],
+                    **{kind: [] for kind in AREAS},
+                    "by_state": {kind: [] for kind in STATE_CROSS_AREAS},
+                }
+                daily_month.append(stats)
+            days.append(daily_month)
+        for (month, day, kind, ids), count in sorted(daily_counts.items()):
+            stats = days[month - 1][day - 1]
+            if kind.startswith("by_state:"):
+                stats["by_state"][kind.removeprefix("by_state:")].append(
+                    [[list(ids[0]), list(ids[1])], count]
+                )
+            elif kind != "total":
+                stats[kind].append([list(ids), count])
+        result["days"] = days
+    return result
 
 
 def territory_hash(boundary, layers):
@@ -140,12 +174,16 @@ def main():
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--years", type=int, nargs="+")
     parser.add_argument("--current-year", type=int)
+    parser.add_argument("--daily", action="store_true", help="Gerar ou combinar as contagens diárias históricas.")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     if args.combine:
         if args.years or args.current_year is None:
             parser.error("--combine requer --current-year e não aceita --years.")
-        combine(args.combine, args.territory, args.output_dir, args.current_year)
+        if args.daily:
+            combine_daily(args.combine, args.territory, args.output_dir, args.current_year)
+        else:
+            combine(args.combine, args.territory, args.output_dir, args.current_year)
     elif args.download_year is not None:
         if args.years:
             parser.error("--years não pode ser usado com --download-year.")
@@ -204,11 +242,17 @@ def main():
                     if content_type not in ("text/csv", "text/plain", "application/octet-stream"):
                         raise ValueError(f"Conteúdo inesperado em {url}: {content_type}.")
                     shutil.copyfileobj(response, file)
-            export(directory, args.territory, args.output_dir, [args.download_year])
+            if args.daily:
+                export(directory, args.territory, args.output_dir, [args.download_year], daily=True)
+            else:
+                export(directory, args.territory, args.output_dir, [args.download_year])
     else:
         if not args.years:
             parser.error("--input-dir requer --years.")
-        export(args.input_dir, args.territory, args.output_dir, args.years)
+        if args.daily:
+            export(args.input_dir, args.territory, args.output_dir, args.years, daily=True)
+        else:
+            export(args.input_dir, args.territory, args.output_dir, args.years)
 
 
 def combine(input_dir, territory, output_dir, current_year):
@@ -229,7 +273,76 @@ def combine(input_dir, territory, output_dir, current_year):
     )
 
 
-def export(input_dir, territory, output_dir, years):
+def combine_daily(input_dir, territory, output_dir, current_year):
+    boundary, layers, _ = load_areas(territory)
+    fingerprint = territory_hash(boundary, layers)
+    sums = {}
+    historical_years = []
+    for year in range(REFERENCE_FIRST_YEAR, current_year):
+        path = input_dir / f"focos_historicos_diarios_v1_{year}.json.gz"
+        with gzip.open(path, "rt", encoding="utf-8") as file:
+            item = json.load(file)
+        if (item.get("year") != year or item.get("version") != 1
+                or item.get("territory_sha256") != fingerprint
+                or len(item.get("months", [])) != 12 or len(item.get("days", [])) != 12):
+            raise ValueError(f"Histórico diário incompatível com o território ou a versão: {path}.")
+        historical_years.append({"year": year, "months": item["months"]})
+        for month in range(1, 13):
+            daily = item["days"][month - 1]
+            if len(daily) != calendar.monthrange(year, month)[1]:
+                raise ValueError(f"Número de dias inválido no histórico diário: {path}, mês {month}.")
+            if not item["months"][month - 1]["reference"]["available"]:
+                continue
+            for day, stats in enumerate(daily, 1):
+                key = (month, day)
+                entry = sums.setdefault(key, {"years": [], "counts": Counter()})
+                entry["years"].append(year)
+                counts = entry["counts"]
+                counts[("total", ())] += stats["total"]
+                for kind in AREAS:
+                    for ids, count in stats[kind]:
+                        counts[(kind, tuple(ids))] += count
+                for kind in STATE_CROSS_AREAS:
+                    for (states, ids), count in stats["by_state"][kind]:
+                        counts[(f"by_state:{kind}", (tuple(states), tuple(ids)))] += count
+    months = []
+    for month in range(1, 13):
+        days = []
+        for day in range(1, calendar.monthrange(2000, month)[1] + 1):
+            entry = sums.get((month, day), {"years": [], "counts": Counter()})
+            counts, years = entry["counts"], entry["years"]
+            stats = {
+                "total": counts[("total", ())],
+                **{kind: [] for kind in AREAS},
+                "by_state": {kind: [] for kind in STATE_CROSS_AREAS},
+            }
+            for (kind, ids), count in sorted(counts.items()):
+                if kind.startswith("by_state:"):
+                    stats["by_state"][kind.removeprefix("by_state:")].append(
+                        [[list(ids[0]), list(ids[1])], count]
+                    )
+                elif kind != "total":
+                    stats[kind].append([list(ids), count])
+            days.append({
+                "day": day, "years": years,
+                "mean_total": stats["total"] / len(years) if years else None,
+                "sum": stats,
+            })
+        months.append({"month": month, "days": days})
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "focos_historicos.json").write_text(
+        json.dumps({"years": historical_years}, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
+        encoding="utf-8",
+    )
+    (output_dir / "focos_medias_diarias.json").write_text(
+        json.dumps({"first_year": REFERENCE_FIRST_YEAR, "last_year": current_year - 1,
+                    "timezone": LOCAL_TIMEZONE, "months": months},
+                   ensure_ascii=False, separators=(",", ":"), allow_nan=False),
+        encoding="utf-8",
+    )
+
+
+def export(input_dir, territory, output_dir, years, daily=False):
     inputs = discover_csv_inputs(input_dir)
     boundary, layers, _ = load_areas(territory)
     fingerprint = territory_hash(boundary, layers)
@@ -239,9 +352,10 @@ def export(input_dir, territory, output_dir, years):
                  if item.coverage_start_utc <= date(year + 1, 1, 1) and item.coverage_end_utc >= date(year, 1, 1)]
         if not paths:
             raise ValueError(f"Sem arquivos históricos para {year}.")
-        result = aggregate_year(paths, year, boundary, layers)
-        result.update({"version": 4, "territory_sha256": fingerprint})
-        output = output_dir / f"focos_historicos_v4_{year}.json.gz"
+        result = aggregate_year(paths, year, boundary, layers, include_daily=daily)
+        result.update({"version": 1 if daily else 4, "territory_sha256": fingerprint})
+        name = f"focos_historicos_diarios_v1_{year}" if daily else f"focos_historicos_v4_{year}"
+        output = output_dir / f"{name}.json.gz"
         with gzip.open(output, "wt", encoding="utf-8") as file:
             json.dump(result, file, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 

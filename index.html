@@ -9,7 +9,7 @@
   <link rel="icon" href="./assets/img/polo-amazonia-icon.png?v=2" type="image/png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-  <link rel="stylesheet" href="./assets/css/style.css?v=168">
+  <link rel="stylesheet" href="./assets/css/style.css?v=170">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.12.1/proj4.js"
@@ -17,7 +17,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"
     integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
   <script defer src="./assets/js/welcome.js?v=1"></script>
-  <script type="module" src="./assets/js/map.js?v=190"></script>
+  <script type="module" src="./assets/js/map.js?v=196"></script>
 </head>
 <body>
   <header class="topbar">
@@ -466,6 +466,8 @@
               <p id="monthly-baseline-note"></p>
               <p>Série única de referência: NPP-375 de 2012 a 2020 e NOAA-20 desde 2021, das 10h às 22h de Manaus. Apenas anos com registros diários no mês são incluídos; isso não garante cobertura completa. Consulte os anos usados ao passar o mouse ou por leitor de tela.</p>
               <p>O ano corrente usa apenas NOAA-20 na mesma faixa horária, independentemente do satélite selecionado no mapa. O mês parcial é comparado a meses completos. Os dois satélites de referência não são equivalentes.</p>
+              <p>Em janeiro, a comparação com o mês anterior usa dezembro do ano anterior, quando disponível, no mesmo recorte territorial.</p>
+              <p>Em cada cartão, a média histórica diária cobre todo o mês; os focos do ano corrente aparecem até a última atualização, com o último dia parcial. As séries usam a mesma faixa horária e o mesmo recorte territorial.</p>
               <p>“Novo” indica focos após uma base zero; zero contra zero é 0%. As cores indicam queda, estabilidade entre −15% e +15% ou aumento.</p>
             </details>
           </section>
@@ -493,7 +495,7 @@
           <div id="anomaly-territory-content" hidden>
             <div class="anomaly-summary">
               <div class="anomaly-summary-main">
-                <span>HEXÁGONOS EM ANOMALIA</span>
+                <span>CÉLULAS EM ANOMALIA</span>
                 <strong id="anomaly-territory-anomalies">—</strong>
                 <small id="anomaly-territory-analyzed">— células analisadas</small>
               </div>
@@ -530,7 +532,7 @@
           <details class="fire-info">
             <summary>Sobre os dados</summary>
             <p>Uma célula entra no território quando contém pelo menos um foco atual atribuído pelas coordenadas originais. Uma célula pode intersectar mais de um território; por isso, somas entre municípios podem ultrapassar o total regional. O total regional conta cada célula uma única vez.</p>
-            <p>Em “Onde estão”, as barras são proporcionais ao maior número de hexágonos em anomalia por território ou, na lista de hexágonos, ao maior excesso de focos sobre o limite.</p>
+            <p>Em “Onde estão”, as barras são proporcionais ao maior número de células em anomalia por território ou, na lista de células, ao maior excesso de focos sobre o limite.</p>
             <p>Em “Maiores anomalias”, a linha no cartão mostra apenas a soma móvel de focos nos últimos 30 dias; o limite aparece no detalhe expandido.</p>
             <p>As áreas agrupam células em anomalia que compartilham lados; uma área precisa ter ao menos três células. A análise compara contagens diárias das 10h às 22h (Manaus) com os anos válidos disponíveis. Sensores e cobertura variam; ausência de detecção não comprova ausência de fogo.</p>
           </details>
