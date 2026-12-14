@@ -19,14 +19,16 @@ from shapely.ops import transform
 
 if __package__:
     from .distribuicao_focos import cell_polygon, connected_components
-    from .etl_fishnet_anomalia import LOCAL_TIMEZONE, TARGET_CRS, date_in_year
+    from .etl_fishnet_anomalia import LOCAL_TIMEZONE, REFERENCE_FIRST_YEAR, TARGET_CRS, date_in_year
+    from .fishnet_temporal import SCHEMA_VERSION
 else:
     from distribuicao_focos import cell_polygon, connected_components
-    from etl_fishnet_anomalia import LOCAL_TIMEZONE, TARGET_CRS, date_in_year
+    from etl_fishnet_anomalia import LOCAL_TIMEZONE, REFERENCE_FIRST_YEAR, TARGET_CRS, date_in_year
+    from fishnet_temporal import SCHEMA_VERSION
 
 
 LOCAL_CONFIG = {
-    "primeiro_ano": 2016,
+    "primeiro_ano": REFERENCE_FIRST_YEAR,
     "anos_minimos": 8,
     "percentil_numerador": 9,
     "percentil_denominador": 10,
@@ -211,7 +213,7 @@ def analyze_local_period(db, end, days, partial=False, now=None, daily_counts=No
     periods, excluded = historical_periods(end, days)
     valid = {}
     for year, (start, last) in periods.items():
-        if has_coverage(sources, start, last):
+        if start.year >= REFERENCE_FIRST_YEAR and has_coverage(sources, start, last):
             valid[year] = (start, last)
         else:
             excluded[year] = "cobertura_incompleta"
@@ -291,8 +293,8 @@ def export_periods(db, output_dir, now, territories=None):
     if now.tzinfo is None:
         raise ValueError("O horário de atualização deve incluir fuso horário.")
     metadata = dict(db.execute("SELECT key, value FROM metadata"))
-    if metadata.get("schema_version") != "2" or metadata.get("assignment") != "direct":
-        raise ValueError("A análise local exige uma base temporal v2 com atribuição direta.")
+    if metadata.get("schema_version") != SCHEMA_VERSION or metadata.get("assignment") != "direct":
+        raise ValueError("A análise local exige uma base temporal v3 com atribuição direta.")
     local_now = now.astimezone(ZoneInfo(LOCAL_TIMEZONE))
     today = local_now.date()
     complete_end = today if local_now.hour >= 22 else today - timedelta(days=1)
@@ -315,7 +317,7 @@ def export_periods(db, output_dir, now, territories=None):
                 "horario_diario": "10:00-22:00", "configuracao": LOCAL_CONFIG,
                 "atualizado_em": local_now.isoformat(),
                 "cobertura_nota": "Cobertura declarada das fontes; não comprova disponibilidade do sensor.",
-                "sensor_nota": "NPP-375 até 2019; NOAA-20 desde 2020. Os sensores têm observações diferentes.",
+                "sensor_nota": "NPP-375 até 2020; NOAA-20 desde 2021. Os sensores têm observações diferentes.",
             })
             payload["areas"] = anomaly_areas(payload["celulas"], municipalities)
             products[days] = payload

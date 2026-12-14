@@ -11,6 +11,7 @@ import logging
 from pathlib import Path
 import tempfile
 from urllib.request import urlopen
+from zoneinfo import ZoneInfo
 
 import geopandas as gpd
 import pandas as pd
@@ -118,33 +119,39 @@ def add_annual_features(counts, ids, features, year):
         if identifier in ids:
             raise ValueError("Identificador duplicado entre fontes da série anual.")
         ids.add(identifier)
-        month, sensor = timestamp.month, properties["satellite"]
-        counts[(month, sensor, "total", ())] += 1
-        for kind in AREAS:
-            counts[(month, sensor, kind, tuple(properties["areas"][kind]))] += 1
-        states = tuple(properties["areas"]["estados"])
-        for kind in STATE_CROSS_AREAS:
-            counts[(month, sensor, f"by_state:{kind}", (states, tuple(properties["areas"][kind])))] += 1
+        assignments = [(timestamp.month, properties["satellite"])]
+        local = timestamp.astimezone(ZoneInfo("America/Manaus"))
+        if properties["satellite"] == "NOAA-20" and local.year == year and 10 <= local.hour < 22:
+            assignments.append((local.month, "referencia"))
+        for month, sensor in assignments:
+            counts[(month, sensor, "total", ())] += 1
+            for kind in AREAS:
+                counts[(month, sensor, kind, tuple(properties["areas"][kind]))] += 1
+            states = tuple(properties["areas"]["estados"])
+            for kind in STATE_CROSS_AREAS:
+                counts[(month, sensor, f"by_state:{kind}", (states, tuple(properties["areas"][kind])))] += 1
 
 
 def annual_product(counts, end, urls):
     months = []
     for month in range(1, end.month + 1):
         satellites = {}
-        for sensor in SENSORS:
+        for sensor in (*SENSORS, "referencia"):
             satellites[sensor] = {
                 "total": counts[(month, sensor, "total", ())],
                 **{kind: [] for kind in AREAS},
                 "by_state": {kind: [] for kind in STATE_CROSS_AREAS},
             }
-        months.append({"month": month, "satellites": satellites})
+        reference = satellites.pop("referencia")
+        months.append({"month": month, "satellites": satellites, "reference": reference})
     for (month, sensor, kind, ids), count in sorted(counts.items()):
+        stats = months[month - 1]["reference"] if sensor == "referencia" else months[month - 1]["satellites"][sensor]
         if kind.startswith("by_state:"):
-            months[month - 1]["satellites"][sensor]["by_state"][kind.removeprefix("by_state:")].append(
+            stats["by_state"][kind.removeprefix("by_state:")].append(
                 [[list(ids[0]), list(ids[1])], count]
             )
         elif kind != "total":
-            months[month - 1]["satellites"][sensor][kind].append([list(ids), count])
+            stats[kind].append([list(ids), count])
     return {
         "year": end.year,
         "end_utc_inclusive": end.isoformat().replace("+00:00", "Z"),

@@ -46,11 +46,19 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   (resumo, navegação hierárquica e maiores anomalias) e o detalhe do hexágono.
   Mapa, ranking territorial e detalhe usam os mesmos produtos de células e
   territórios, no mesmo período; o parâmetro externo `sim` não altera os dados.
+  Em “Onde estão”, o ranking usa posição e barras dos rankings territoriais:
+  proporção do maior número de hexágonos por território ou, na lista de
+  hexágonos, do maior excesso de focos sobre o limite.
+  Em “Maiores anomalias”, cartões expansíveis reutilizam o padrão de áreas
+  prioritárias: a minissérie mostra a soma móvel de focos dos últimos 30 dias,
+  enquanto o gráfico completo também apresenta o limite.
   Voltar preserva território e filtros. O detalhe combina a série histórica do
   mesmo período com limite e mediana, e a série móvel de 30 dias; a série diária
   só é carregada ao abrir uma célula. A geometria das áreas vem do produto de
-  células. Dados aguardando passagem ou indisponíveis aparecem como estado
-  explícito, nunca como zero.
+  células. Dados indisponíveis aparecem como estado
+  explícito, nunca como zero; cobertura incompleta é identificada no mapa e no
+  painel. A atualização das 04h30 de Manaus também recompõe os produtos de
+  anomalia após o encerramento do dia local.
 - Áreas prioritárias: análise regional experimental com dados atuais,
   identificados pelo período UTC e acompanhados de aviso de desatualização. O kernel
   de raio 22 km e limiar 30 usa no mínimo 26 detecções; a área passa quando tem
@@ -346,21 +354,20 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   série. Dias sem registros na região são identificados, não tratados como zero.
   Sem veredito regional, referência territorial e série destacada ficam ocultas.
 - O mapa de anomalia local classifica cada célula de lado 25 km pela própria
-  contagem no mesmo período de 2016 ao ano anterior. É atípica quando supera
+  contagem no mesmo período de 2012 ao ano anterior. É atípica quando supera
   estritamente ao menos 90% dos anos válidos e excede a mediana em 3, 5, 7, 10
   ou 15 focos para janelas de 1, 3, 7, 15 ou 30 dias, respectivamente.
   Atípica que supera todos os anos válidos é recorde. Menos de oito anos válidos
   resulta em histórico insuficiente. Empates não contam; períodos cobertos
   sem focos contam zero. Em ano não bissexto, 29 de fevereiro vira 28; cada
   janela histórica conserva o número de dias a partir da data final.
-  Os focos são atribuídos diretamente à grade local de 25 km; a base v2 é
+  Os focos são atribuídos diretamente à grade local de 25 km; a base v3 é
   separada da grade fina usada pela distribuição regional.
-  O modo de hoje aguarda as 17h e uma detecção de referência a partir das 12h
-  em Manaus. O resultado é preliminar e a janela histórica permanece completa;
-  os demais dias usam a janela de 10h a 22h em Manaus.
+  A interface usa apenas dias completos, na janela de 10h a 22h em Manaus.
   O dia completo só é usado após seu encerramento e cobertura declarada.
   Arquivos de fontes declaram intervalos, mas não garantem que o sensor operou
-  sem lacunas. NPP-375 até 2019 e NOAA-20 desde 2020 não são equivalentes.
+  sem lacunas. A série única usa NPP-375 até 2020 e NOAA-20 desde 2021;
+  os sensores não são equivalentes e os totais não são somados.
   Áreas reúnem três ou mais células atípicas ou recordes conectadas por lado;
   são ordenadas pela soma do excesso sobre a mediana. Municípios são os
   intersectados pelas células, não uma medição de área queimada. Persistência
@@ -396,8 +403,8 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   `anomalia_serie_30d_{dias}d.json` contém 30 datas completas, com soma móvel
   da janela e limite recalculado para cada data usando sua própria cobertura
   histórica. Células sem focos no intervalo têm soma zero; limites sem oito
-  anos válidos são `null`. No modo preliminar, a interface reutiliza essa série
-  completa e acrescenta o ponto parcial do produto de células.
+  anos válidos são `null`. A interface usa essa série completa, sem acrescentar
+  pontos parciais.
   A distribuição espacial regional e seus indicadores continuam independentes
   e indicam seu período, que pode diferir do exibido pelo mapa local.
 - O workflow diário gera `distribuicao_focos_{dias}d.json` separadamente e
@@ -493,8 +500,11 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   com neutralidade de −15% a +15%. Comparações ao mês anterior são contornadas;
   as da média têm fundo preenchido e o mês parcial usa bordas tracejadas.
   O mês parcial usa listras e os meses futuros são indisponíveis. O asterisco
-  identifica médias com menos de dez anos; detalhes metodológicos têm acesso
-  por mouse, toque e teclado.
+  identifica médias sem todos os anos desde 2012. A série mensal do ano atual
+  usa apenas NOAA-20, entre 10h e 22h de Manaus, independentemente do filtro
+  operacional; detalhes metodológicos têm acesso por mouse, toque e teclado.
+  A evolução de focos e suas médias móveis também usam somente NOAA-20,
+  independentemente do filtro operacional, com identificação visível.
 - Mapa: controles Leaflet, avisos e atribuição compatíveis com o tema, sem
   filtros nas imagens ou nos dados. A legenda preserva a paleta cartográfica.
 - Telas estreitas: mapa e painel empilhados; transições desativadas quando a

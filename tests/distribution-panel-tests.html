@@ -69,18 +69,17 @@
           celulas_em_anomalia: ids,
         })),
       };
-      const partialCells = {
-        versao: 2, estado: "aguardando_passagens", modo: "parcial", janela_dias: days,
-        periodo_inicio: "2026-12-07", periodo_fim: "2026-12-13",
-        atualizado_em: "2026-12-13T16:00:00Z", timezone: "America/Manaus",
-        anos: null, celulas: null, areas: null, motivo: "Aguardando passagens suficientes.",
+      const unavailableCells = {
+        ...completeCells, estado: "cobertura_incompleta",
+        anos: null, celulas: null, areas: null,
       };
-      const partialTerritories = {
-        versao: 2, estado: "aguardando_passagens", modo: "parcial", janela_dias: days,
-        periodo_inicio: partialCells.periodo_inicio, periodo_fim: partialCells.periodo_fim,
-        atualizado_em: partialCells.atualizado_em, timezone: "America/Manaus",
-        territorios: null, motivo: partialCells.motivo,
+      const unavailableTerritories = {
+        ...completeTerritories, estado: "cobertura_incompleta", territorios: null,
       };
+      let unavailable = false;
+      let seriesError = false;
+      let delaySeries = false;
+      let releaseSeries;
       const seriesDates = Array.from({ length: 30 }, (_, index) =>
         new Date(Date.parse(`${periodEnd}T00:00:00Z`) - (29 - index) * 86400000)
           .toISOString().slice(0, 10));
@@ -98,18 +97,19 @@
         const text = String(url);
         requests.push(text);
         if (text.includes("anomalia_celulas_completo_7d.json")) {
-          return new win.Response(JSON.stringify(completeCells));
+          return new win.Response(JSON.stringify(unavailable ? unavailableCells : completeCells));
         }
         if (text.includes("anomalia_territorios_completo_7d.json")) {
-          return new win.Response(JSON.stringify(completeTerritories));
-        }
-        if (text.includes("anomalia_celulas_parcial_7d.json")) {
-          return new win.Response(JSON.stringify(partialCells));
-        }
-        if (text.includes("anomalia_territorios_parcial_7d.json")) {
-          return new win.Response(JSON.stringify(partialTerritories));
+          return new win.Response(JSON.stringify(unavailable ? unavailableTerritories : completeTerritories));
         }
         if (text.includes("anomalia_serie_30d_7d.json")) {
+          if (seriesError) return new win.Response("", { status: 503 });
+          if (delaySeries) {
+            delaySeries = false;
+            const snapshot = JSON.stringify(series);
+            await new Promise((resolve) => { releaseSeries = resolve; });
+            return new win.Response(snapshot);
+          }
           return new win.Response(JSON.stringify(series));
         }
         return originalFetch(url, options);
@@ -118,8 +118,9 @@
       try {
         await waitFor(() => !doc.getElementById("layers-add").disabled);
         doc.getElementById("mode-anomaly").click();
-        doc.querySelector('[data-local-mode="completo"]').click();
         await waitFor(() => !doc.getElementById("anomaly-territory-content").hidden);
+        assert(!doc.querySelector("[data-local-mode]"),
+          "A análise deve usar apenas dias completos, sem seletor de modo.");
         assert(win.location.search === "" && !doc.getElementById("sim-control"),
           "O painel e o parâmetro externo de simulação devem ser removidos.");
         assert(doc.getElementById("territory-statistics").hidden,
@@ -128,13 +129,35 @@
           doc.getElementById("anomaly-territory-records").textContent === "3" &&
           doc.getElementById("anomaly-territory-areas").textContent === "1",
         "O painel territorial deve usar os produtos atuais de células e áreas.");
+        let stateRow = doc.querySelector("#anomaly-where-list .territory-rank-item");
+        assert(stateRow && stateRow.querySelector(".territory-rank-position").textContent === "01" &&
+          stateRow.style.getPropertyValue("--bar-width") === "100%" &&
+          stateRow.getAttribute("aria-label").includes("3 hexágonos em anomalia, 3 recordes"),
+        "O ranking territorial deve preservar as contagens e usar posição e barra proporcionais.");
         assert(requests.some((url) => url.includes("anomalia_celulas_completo_7d.json")) &&
           !requests.some((url) => /anomalia_local_|distribuicao_focos_/.test(url)),
         "A análise não deve consultar os produtos legados nem a simulação.");
 
-        doc.querySelector("#anomaly-major-list button").click();
+        await waitFor(() => doc.querySelectorAll("#anomaly-major-list .priority-spark-line").length === 3);
+        const firstCard = doc.querySelector("#anomaly-major-list .priority-area-button");
+        assert(firstCard.querySelectorAll("polyline").length === 1 &&
+          !firstCard.textContent.includes("/ 5") && firstCard.textContent.includes("Soma móvel"),
+        "O cartão deve exibir apenas focos e uma linha de soma móvel, sem limite.");
+        firstCard.click();
         await waitFor(() => !doc.getElementById("anomaly-hexagon-view").hidden);
         await waitFor(() => doc.querySelectorAll("#anomaly-daily-values tbody tr").length === 30);
+        const metricCards = [...doc.querySelectorAll(".anomaly-hex-metrics > div")];
+        assert(metricCards.length === 3 && metricCards.every((card) =>
+          Math.abs(card.getBoundingClientRect().top - metricCards[0].getBoundingClientRect().top) < 1),
+        "As três métricas do hexágono devem ocupar uma única linha.");
+        assert(Boolean(doc.getElementById("anomaly-daily-chart").compareDocumentPosition(
+          doc.getElementById("anomaly-annual-chart")) & win.Node.DOCUMENT_POSITION_FOLLOWING),
+        "O gráfico dos últimos 30 dias deve vir antes do gráfico anual.");
+        assert(firstCard.getAttribute("aria-expanded") === "true" &&
+          firstCard.parentElement.contains(doc.getElementById("anomaly-hexagon-view")) &&
+          !doc.getElementById("anomaly-territory-view").hidden &&
+          requests.filter((url) => url.includes("anomalia_serie_30d_7d.json")).length === 1,
+        "O detalhe deve expandir no cartão e compartilhar a requisição da minissérie.");
         assert(doc.getElementById("anomaly-hexagon-id").textContent === ids[0] &&
           doc.getElementById("anomaly-hexagon-verdict").textContent === "Recorde" &&
           doc.getElementById("anomaly-hexagon-current").textContent === "30",
@@ -150,11 +173,65 @@
           doc.getElementById("period-label").textContent.includes("12/12/2026"),
         "Voltar deve preservar o painel territorial e o período.");
 
-        doc.querySelector('[data-local-mode="parcial"]').click();
-        await waitFor(() => doc.getElementById("anomaly-territory-status").textContent.includes("Aguardando passagens"));
+        series.celulas[ids[0]].atual[29] = 31;
+        doc.querySelector('#anomaly-panel [data-days="7"]').click();
+        await waitFor(() => doc.querySelector("#anomaly-major-list .priority-area-location")?.textContent.includes("não coincide"));
+        assert(!doc.querySelector("#anomaly-major-list .priority-area-button").querySelector("polyline") &&
+          doc.querySelectorAll("#anomaly-major-list .priority-spark-line").length === 2,
+        "Uma série incompatível não deve gerar minigráfico para a célula.");
+        doc.querySelector("#anomaly-major-list button").click();
+        await waitFor(() => !doc.getElementById("anomaly-daily-chart-error").hidden);
+        assert(doc.getElementById("anomaly-daily-chart-error").textContent.includes("não coincide"),
+          "O gráfico completo também deve rejeitar séries incompatíveis.");
+        doc.getElementById("anomaly-hexagon-back").click();
+        series.celulas[ids[0]].atual[29] = 30;
+        seriesError = true;
+        doc.querySelector('#anomaly-panel [data-days="7"]').click();
+        await waitFor(() => doc.querySelector("#anomaly-major-list .priority-area-location")?.textContent.includes("HTTP 503"));
+        assert(doc.querySelectorAll("#anomaly-major-list button").length === 3 &&
+          !doc.querySelector("#anomaly-major-list polyline"),
+        "Falha na série deve ser explícita sem bloquear os cartões.");
+        seriesError = false;
+        series.celulas[ids[0]].atual[29] = 31;
+        delaySeries = true;
+        doc.querySelector('#anomaly-panel [data-days="7"]').click();
+        await waitFor(() => releaseSeries);
+        series.celulas[ids[0]].atual[29] = 30;
+        doc.querySelector('#anomaly-panel [data-days="7"]').click();
+        await waitFor(() => doc.querySelectorAll("#anomaly-major-list .priority-spark-line").length === 3);
+        releaseSeries();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        assert(doc.querySelectorAll("#anomaly-major-list .priority-spark-line").length === 3 &&
+          !doc.querySelector("#anomaly-major-list .priority-area-location").textContent.includes("indisponível"),
+        "Uma resposta antiga não deve sobrescrever os cartões do período atual.");
+        stateRow = doc.querySelector("#anomaly-where-list .territory-rank-item");
+        await waitFor(() => doc.querySelector('#territory-list [data-rank-id="AM"]'));
+        stateRow.click();
+        await waitFor(() => doc.getElementById("anomaly-where-kind").textContent === "MUNICÍPIOS");
+        const municipalityRow = doc.querySelector("#anomaly-where-list .territory-rank-item");
+        assert(municipalityRow && municipalityRow.textContent.includes("Manaus"),
+          "O ranking deve continuar navegando de estados para municípios.");
+        municipalityRow.click();
+        await waitFor(() => doc.getElementById("anomaly-where-kind").textContent === "HEXÁGONOS");
+        const hexRows = doc.querySelectorAll("#anomaly-where-list .territory-rank-item");
+        assert(hexRows.length === 3 && hexRows[0].style.getPropertyValue("--bar-width") === "100%" &&
+          hexRows[1].style.getPropertyValue("--bar-width") === "60%" &&
+          doc.getElementById("anomaly-where-status").textContent.includes("excesso"),
+        "As barras dos hexágonos devem representar o excesso sobre o limite.");
+        hexRows[1].click();
+        await waitFor(() => !doc.getElementById("anomaly-hexagon-view").hidden);
+        assert(doc.getElementById("anomaly-hexagon-id").textContent === ids[1],
+          "O ranking deve continuar abrindo o hexágono correto.");
+        doc.getElementById("anomaly-hexagon-back").click();
+
+        unavailable = true;
+        doc.querySelector('#anomaly-panel [data-days="7"]').click();
+        await waitFor(() => doc.getElementById("anomaly-territory-status").textContent.includes("não cobre"));
         assert(doc.getElementById("anomaly-territory-anomalies").textContent === "—" &&
           doc.getElementById("anomaly-territory-content").hidden,
-        "Aguardando passagens deve ser um estado explícito, não zero anomalias.");
+        "Cobertura incompleta deve ser um estado explícito, não zero anomalias.");
+        assert(!requests.some((url) => /anomalia_(celulas|territorios)_parcial_/.test(url)),
+          "A análise não deve solicitar produtos parciais.");
         result.textContent = "PASS";
       } catch (error) {
         result.textContent = `FAIL: ${error.message}`;

@@ -75,7 +75,7 @@ def test_export_rejects_legacy_temporal_grid(tmp_path):
     with sqlite3.connect(":memory:") as db:
         db.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         db.execute("INSERT INTO metadata VALUES ('schema_version', '1')")
-        with pytest.raises(ValueError, match="base temporal v2"):
+        with pytest.raises(ValueError, match="base temporal v3"):
             export_periods(db, tmp_path, datetime(2026, 10, 10, 23, tzinfo=timezone.utc))
 
 
@@ -121,6 +121,18 @@ def test_year_transition_preserves_same_calendar_dates():
     assert periods[2016] == (date(2015, 12, 27), date(2016, 1, 2))
     assert periods[2025] == (date(2024, 12, 27), date(2025, 1, 2))
     assert not missing
+
+
+def test_history_starts_in_2012_without_shortening_the_first_window():
+    periods, _ = historical_periods(date(2026, 1, 2), 7)
+    assert periods[2012] == (date(2011, 12, 27), date(2012, 1, 2))
+    assert 2011 not in periods
+    with sqlite3.connect(":memory:") as db:
+        db.execute("CREATE TABLE timed_counts (local_day INTEGER, time_us INTEGER, q INTEGER, r INTEGER, count INTEGER)")
+        sources = [{"start": "2011-01-01", "end": "2027-01-01", "partial": False, "through": None}]
+        result = analyze_local_period(db, date(2026, 1, 2), 7, sources=sources)
+    assert 2012 not in result["anos_validos"]
+    assert result["anos_excluidos"][2012] == "cobertura_incompleta"
 
 
 def test_february_29_uses_february_28_in_non_leap_years():
@@ -345,7 +357,7 @@ def test_export_marks_revised_source_unavailable_without_false_zero(tmp_path):
     db = sqlite3.connect(":memory:")
     db.executescript("""
         CREATE TABLE metadata (key TEXT, value TEXT);
-        INSERT INTO metadata VALUES ('schema_version', '2'), ('assignment', 'direct');
+        INSERT INTO metadata VALUES ('schema_version', '3'), ('assignment', 'direct');
         CREATE TABLE sources (start TEXT, end TEXT, name TEXT, sha256 TEXT, partial INTEGER);
         INSERT INTO sources VALUES ('2026-01-01', '2026-12-31', 'original.csv', 'different', 0);
         CREATE TABLE partial_coverage (source_start TEXT, through_utc TEXT);
@@ -544,7 +556,7 @@ def test_timestamp_import_assigns_point_directly_to_large_hexagon(tmp_path):
     db = open_database(tmp_path / "direct.sqlite", boundary)
     import_inputs(db, [CsvInput(source, date(2026, 6, 3), date(2026, 6, 3))], boundary)
     assert db.execute("SELECT q, r FROM timed_counts").fetchone() == expected
-    assert dict(db.execute("SELECT key, value FROM metadata"))["schema_version"] == "2"
+    assert dict(db.execute("SELECT key, value FROM metadata"))["schema_version"] == "3"
     db.close()
 
 
@@ -601,6 +613,34 @@ def test_sync_bootstraps_annual_and_replaces_partial_daily(tmp_path, monkeypatch
     assert db.execute("SELECT partial FROM sources WHERE start = '2026-01-01'").fetchone() == (0,)
     assert db.execute("SELECT partial FROM sources WHERE start = '2026-01-02'").fetchone() == (1,)
     db.close()
+
+
+def test_joint_bootstrap_excludes_current_partial_day_from_daily_database(monkeypatch):
+    temporal = sqlite3.connect(":memory:")
+    daily = sqlite3.connect(":memory:")
+    temporal.execute("CREATE TABLE sources (start TEXT PRIMARY KEY, end TEXT, partial INTEGER)")
+    daily.execute("CREATE TABLE sources (start TEXT PRIMARY KEY, end TEXT)")
+    monkeypatch.setattr(updater, "FIRST_YEAR", 2026)
+    monkeypatch.setattr(updater, "download_daily",
+                        lambda day, directory: (directory / f"focos_diario_br_{day:%Y%m%d}.csv").write_text("csv"))
+    def import_temporal(db, inputs, boundary, replace_daily=False, partial=False):
+        item = inputs[0]
+        db.execute("INSERT INTO sources VALUES (?, ?, ?)",
+                   (item.coverage_start_utc.isoformat(), item.coverage_end_utc.isoformat(), int(partial)))
+    def import_daily(db, inputs, boundary, replace_daily=False):
+        item = inputs[0]
+        db.execute("INSERT INTO sources VALUES (?, ?)",
+                   (item.coverage_start_utc.isoformat(), item.coverage_end_utc.isoformat()))
+    monkeypatch.setattr(updater, "import_inputs", import_temporal)
+    monkeypatch.setattr(updater, "import_daily_inputs", import_daily)
+    updater.sync(temporal, None, datetime(2026, 1, 2, 20, tzinfo=timezone.utc), daily_db=daily)
+    assert temporal.execute("SELECT start, partial FROM sources ORDER BY start").fetchall() == [
+        ("2026-01-01", 0), ("2026-01-02", 1)]
+    assert daily.execute("SELECT start FROM sources").fetchall() == [("2026-01-01",)]
+    with pytest.raises(ValueError, match="bases novas"):
+        updater.sync(temporal, None, datetime(2026, 1, 2, 20, tzinfo=timezone.utc), daily_db=daily)
+    temporal.close()
+    daily.close()
 
 
 def test_sync_tolerates_missing_today_but_not_older_daily(monkeypatch):

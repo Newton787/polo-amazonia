@@ -98,7 +98,7 @@ export function corVariacaoMensal(percentual) {
 }
 
 function monthlyReferenceNote(year) {
-  return `* Média com menos de 10 anos. Dados de ${year} provisórios (24h UTC).`;
+  return `* Média sem todos os anos desde 2012. Dados de ${year} provisórios (10h–22h em Manaus).`;
 }
 
 export function initOperationalFires(map, L) {
@@ -944,10 +944,13 @@ export function initOperationalFires(map, L) {
     const list = $("monthly-list");
     list.replaceChildren();
     if (!annualData) return;
-    const sensors = satellite === "ambos" ? ["NOAA-20", "NOAA-21"] : [satellite];
+    const localEnd = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Manaus", year: "numeric", month: "numeric",
+    }).formatToParts(new Date(annualData.end_utc_inclusive)).map((part) => [part.type, part.value]));
+    const currentMonth = Number(localEnd.year) === annualData.year ? Number(localEnd.month) : 0;
     const values = Array.from({ length: 12 }, (_, index) => {
       const month = annualData.months[index];
-      return month ? sensors.reduce((sum, sensor) => sum + countSelection(month.satellites[sensor]), 0) : null;
+      return month && index < currentMonth ? countSelection(month.reference) : null;
     });
     const averages = values.map((_, index) => {
       if (!historicalData) return null;
@@ -962,8 +965,8 @@ export function initOperationalFires(map, L) {
     const max = Math.max(0, ...values.map((value) => value ?? 0), ...averages.map((average) => average?.value ?? 0));
     const digits = Math.max(1, ...values.map((value) => value == null ? 1 : formatNumber.format(value).length),
       ...averages.map((average) => average?.value == null ? 1 :
-        formatNumber.format(Math.round(average.value)).length + (average.years.length < 10 ? 1 : 0)));
-    const partialDigits = formatNumber.format(values[annualData.months.length - 1]).length;
+        formatNumber.format(Math.round(average.value)).length + (average.years.length < annualData.year - 2012 ? 1 : 0)));
+    const partialDigits = currentMonth ? formatNumber.format(values[currentMonth - 1]).length : 1;
     list.style.setProperty("--monthly-label-space", `max(calc(${digits}ch + 5px), calc(${partialDigits}ch + 43px))`);
     const monthName = new Intl.DateTimeFormat("pt-BR", { month: "long", timeZone: "UTC" });
     values.forEach((value, index) => {
@@ -972,7 +975,7 @@ export function initOperationalFires(map, L) {
       row.className = "monthly-row";
       row.setAttribute("role", "img");
       row.style.setProperty("--bar-width", `${max && value != null ? 100 * value / max : 0}%`);
-      const partial = value != null && month === new Date(annualData.end_utc_inclusive).getUTCMonth() + 1;
+      const partial = value != null && month === currentMonth;
       row.dataset.partial = String(partial);
       const average = averages[index];
       row.dataset.average = average?.value == null ? "none" : "available";
@@ -1008,15 +1011,15 @@ export function initOperationalFires(map, L) {
       const mean = document.createElement("small");
       mean.className = "monthly-value monthly-value-average";
       mean.textContent = average?.value == null ? "—" :
-        `${formatNumber.format(Math.round(average.value))}${average.years.length < 10 ? "*" : ""}`;
+        `${formatNumber.format(Math.round(average.value))}${average.years.length < annualData.year - 2012 ? "*" : ""}`;
       if (average?.years.length) {
         row.title = `Média de ${average.years.length} ${average.years.length === 1 ? "ano" : "anos"}: ${average.years.join(", ")}.`;
       } else if (historicalData) {
         row.title = "Nenhum ano com registros diários do satélite de referência neste mês.";
       }
       if (value != null) {
-        const start = Date.UTC(annualData.year, index, 1);
-        const end = partial ? Date.parse(annualData.end_utc_inclusive) : Date.UTC(annualData.year, index + 1, 1);
+        const start = Date.UTC(annualData.year, index, 1, 4);
+        const end = partial ? Date.parse(annualData.end_utc_inclusive) : Date.UTC(annualData.year, index + 1, 1, 4);
         row.title += ` Período no fuso ${getTimeZone()}: ${formatDateTime(start)} – ${formatDateTime(end)} (${partial ? "fim inclusivo" : "fim exclusivo"}).`;
       }
       const previous = calcularVariacaoMensal(value, index ? values[index - 1] : null);
@@ -1045,7 +1048,7 @@ export function initOperationalFires(map, L) {
       list.append(row);
     });
     $("monthly-status").textContent = `${annualData.year} · até ${formatDateTime(annualData.end_utc_inclusive)} (${getTimeZone()})`;
-    $("monthly-legend-average-label").textContent = `Média mensal de referência (${annualData.year - 10}–${annualData.year - 1})`;
+    $("monthly-legend-average-label").textContent = `Média mensal de referência (2012–${annualData.year - 1})`;
     if (historicalData) {
       $("monthly-baseline-note").textContent = monthlyReferenceNote(annualData.year);
     }
@@ -1120,19 +1123,17 @@ export function initOperationalFires(map, L) {
     const dailyMismatch = dailyData && data && Date.parse(dailyData.end_utc_inclusive) !== end;
     const periodMismatch = periodData && ((data && Date.parse(periodData.end_utc_inclusive) !== end) ||
       (dailyData && Date.parse(periodData.end_utc_inclusive) !== Date.parse(dailyData.end_utc_inclusive)));
-    const sensors = satellite === "ambos" ? ["NOAA-20", "NOAA-21"] : [satellite];
     const days = dailyData && !dailyMismatch ? dailyData.days.map((day) => ({
       date: day.date,
-      value: sensors.reduce((sum, sensor) => sum + countSelection(day.satellites[sensor]), 0),
+      value: countSelection(day.satellites["NOAA-20"]),
     })) : [];
     const currentDay = dailyData?.current_day && !dailyMismatch ? {
       date: dailyData.current_day.date,
-      value: sensors.reduce((sum, sensor) => sum + countSelection(dailyData.current_day.satellites[sensor]), 0),
+      value: countSelection(dailyData.current_day.satellites["NOAA-20"]),
       partial: true,
     } : null;
     const rolling = periodData?.trend_24h && !periodMismatch ? Object.fromEntries(
-      ["atual", "anterior"].map((key) => [key, sensors.reduce((sum, sensor) =>
-        sum + countSelection(periodData.trend_24h[key][sensor]), 0)]),
+      ["atual", "anterior"].map((key) => [key, countSelection(periodData.trend_24h[key]["NOAA-20"])]),
     ) : null;
     let statusError;
     if (dailyMismatch) {
@@ -1175,13 +1176,13 @@ export function initOperationalFires(map, L) {
     try {
       const next = await fetchJSON("./data/live/focos_historicos.json");
       const year = new Date().getUTCFullYear();
-      if (!Array.isArray(next.years) || next.years.length !== 10 || next.years.some((item, index) =>
-        item.year !== year - 10 + index || !Array.isArray(item.months) || item.months.length !== 12 ||
+      if (!Array.isArray(next.years) || next.years.length !== year - 2012 || next.years.some((item, index) =>
+        item.year !== 2012 + index || !Array.isArray(item.months) || item.months.length !== 12 ||
         item.months.some((month, monthIndex) => {
           const stats = month.reference;
           const days = new Date(Date.UTC(item.year, month.month, 0)).getUTCDate();
           return month.month !== monthIndex + 1 ||
-            !validStats(stats) || stats.sensor !== (item.year < 2020 ? "NPP-375" : "NOAA-20") ||
+            !validStats(stats) || stats.sensor !== (item.year < 2021 ? "NPP-375" : "NOAA-20") ||
             typeof stats.available !== "boolean" ||
             !Number.isInteger(stats.observed_days) || stats.observed_days < 0 || stats.observed_days > days ||
             (stats.available && stats.observed_days !== days);
@@ -1205,7 +1206,7 @@ export function initOperationalFires(map, L) {
       const end = new Date(next.end_utc_inclusive);
       if (!Number.isInteger(next.year) || Number.isNaN(end.getTime()) || end.getUTCFullYear() !== next.year ||
           !Array.isArray(next.months) || next.months.length !== end.getUTCMonth() + 1 ||
-          next.months.some((month, index) => month.month !== index + 1 || ["NOAA-20", "NOAA-21"].some((sensor) => {
+          next.months.some((month, index) => month.month !== index + 1 || !validStats(month.reference) || ["NOAA-20", "NOAA-21"].some((sensor) => {
             const stats = month.satellites?.[sensor];
             return !validStats(stats);
           }))) throw new Error("Formato da distribuição mensal inválido.");

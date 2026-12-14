@@ -1,3 +1,5 @@
+import { dailyBackground } from "./card-sparkline.js";
+
 const $ = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 const source = "./data/live/areas_prioritarias.geojson";
@@ -11,55 +13,10 @@ const labels = {
 };
 const directions = { aumentando: "↗", reduzindo: "↘", estavel: "→", nova_atividade: "↗" };
 const symbolRadiusMeters = 187.5;
-let gradientSequence = 0;
 
 function dateLabel(value) {
   const [year, month, day] = value.split("-");
   return `${day}/${month}/${year}`;
-}
-
-function dailyBackground(series) {
-  const namespace = "http://www.w3.org/2000/svg";
-  const create = (name) => document.createElementNS(namespace, name);
-  const svg = create("svg");
-  svg.classList.add("priority-area-background");
-  svg.setAttribute("viewBox", "0 0 600 100");
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("aria-hidden", "true");
-  const gradient = create("linearGradient");
-  const gradientId = `priority-area-gradient-${++gradientSequence}`;
-  gradient.setAttribute("id", gradientId);
-  gradient.setAttribute("x1", "0");
-  gradient.setAttribute("y1", "0");
-  gradient.setAttribute("x2", "0");
-  gradient.setAttribute("y2", "1");
-  for (const [offset, opacity] of [["0%", ".12"], ["100%", "0"]]) {
-    const stop = create("stop");
-    stop.setAttribute("offset", offset);
-    stop.setAttribute("stop-color", "currentColor");
-    stop.setAttribute("stop-opacity", opacity);
-    gradient.append(stop);
-  }
-  const definitions = create("defs");
-  definitions.append(gradient);
-  const max = Math.max(0, ...series.map((day) => day.contagem));
-  const points = series.map((day, i) => `${8 + i * 584 / Math.max(1, series.length - 1)},${max ? 90 - day.contagem / max * 80 : 90}`).join(" ");
-  const area = create("polygon");
-  area.setAttribute("points", `8,100 ${points} 592,100`);
-  area.setAttribute("fill", `url(#${gradientId})`);
-  area.classList.add("priority-spark-fill");
-  const line = create("polyline");
-  line.classList.add("priority-spark-line");
-  line.setAttribute("points", points);
-  line.setAttribute("vector-effect", "non-scaling-stroke");
-  line.setAttribute("pathLength", "1");
-  svg.append(definitions, area, line);
-  const dot = document.createElement("span");
-  dot.className = "priority-spark-dot";
-  dot.setAttribute("aria-hidden", "true");
-  const y = max ? 90 - series[series.length - 1].contagem / max * 80 : 90;
-  dot.style.bottom = `${44 * (1 - y / 100)}%`;
-  return [svg, dot];
 }
 
 function validate(data) {
@@ -549,7 +506,7 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
           .map((day) => `${dateLabel(day.data_utc)}: ${number.format(day.contagem)}`).join("; ");
         const label = `Área ${id}; ${areaLabel}; ${number.format(total)} focos em 7 dias; ${trend.textContent}. Focos por dia UTC: ${daily}.`;
         button.setAttribute("aria-label", label);
-        button.append(...dailyBackground(feature.properties.serie_diaria), name, count, location, countLabel, trend, selected, chevron);
+        button.append(...dailyBackground(feature.properties.serie_diaria.map((day) => day.contagem)), name, count, location, countLabel, trend, selected, chevron);
         const panel = document.createElement("div");
         panel.className = "priority-area-details";
         panel.id = `priority-area-details-${index}`;

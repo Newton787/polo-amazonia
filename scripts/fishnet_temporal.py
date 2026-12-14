@@ -26,6 +26,7 @@ else:
 
 
 CELL_SIDE_M = 25000
+SCHEMA_VERSION = "3"
 
 
 def open_database(path, boundary):
@@ -52,13 +53,13 @@ def open_database(path, boundary):
         );
     """)
     expected = {
-        "schema_version": "2",
+        "schema_version": SCHEMA_VERSION,
         "boundary_sha256": hashlib.sha256(shapely.normalize(boundary).wkb).hexdigest(),
         "grid_crs": TARGET_CRS,
         "cell_side_m": str(CELL_SIDE_M),
         "assignment": "direct",
         "timezone": "America/Manaus",
-        "sensor_policy": "NPP-375 before 2020; NOAA-20 from 2020; 10:00-22:00",
+        "sensor_policy": "NPP-375 before 2021; NOAA-20 from 2021; 10:00-22:00",
     }
     existing = dict(db.execute("SELECT key, value FROM metadata"))
     if existing and existing != expected:

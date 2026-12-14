@@ -40,6 +40,7 @@ class IncrementalFishnetTests(unittest.TestCase):
             db = open_database(database, boundary)
             with db:
                 db.execute("UPDATE metadata SET value = ? WHERE key = 'sensor_policy'", (OLD_POLICY,))
+                db.execute("UPDATE metadata SET value = '1' WHERE key = 'schema_version'")
                 for year in (2019, 2020):
                     start = f"{year}-01-01"
                     db.execute("INSERT INTO sources VALUES (?, ?, ?, ?, ?, ?)",
@@ -71,7 +72,7 @@ class IncrementalFishnetTests(unittest.TestCase):
                 write_patch()
                 apply(database, None, patch_file)
                 apply(database, None, patch_file)
-            db = open_database(database, boundary)
+            db = sqlite3.connect(database)
             self.assertEqual(dict(db.execute("SELECT key,value FROM metadata"))["sensor_policy"], NEW_POLICY)
             self.assertEqual(db.execute("SELECT local_date,count FROM daily_counts ORDER BY local_date").fetchall(),
                              [("2019-01-01", 9), ("2020-01-01", 6)])
@@ -116,7 +117,7 @@ class IncrementalFishnetTests(unittest.TestCase):
                     db, date(2025, 12, 31), date(2026, 1, 1), sources
                 )
                 self.assertEqual(years, [2016])
-                self.assertEqual(len(missing), 9)
+                self.assertEqual(len(missing), 13)
                 self.assertEqual(
                     periods[-1], (2016, date(2015, 12, 31), date(2016, 1, 1))
                 )

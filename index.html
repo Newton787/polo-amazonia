@@ -9,7 +9,7 @@
   <link rel="icon" href="./assets/img/polo-amazonia-icon.png?v=2" type="image/png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-  <link rel="stylesheet" href="./assets/css/style.css?v=165">
+  <link rel="stylesheet" href="./assets/css/style.css?v=168">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.12.1/proj4.js"
@@ -17,7 +17,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"
     integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
   <script defer src="./assets/js/welcome.js?v=1"></script>
-  <script type="module" src="./assets/js/map.js?v=184"></script>
+  <script type="module" src="./assets/js/map.js?v=190"></script>
 </head>
 <body>
   <header class="topbar">
@@ -389,6 +389,7 @@
           </section>
           <section class="control-section" aria-labelledby="trend-heading">
             <div class="section-title"><h2 id="trend-heading">EVOLUÇÃO DOS FOCOS</h2><span>30 DIAS</span></div>
+            <p class="status-message">Sensor de referência: somente NOAA-20.</p>
             <div class="trend-periods" role="tablist" aria-label="Período da tendência">
               <button type="button" id="trend-tab-1" role="tab" aria-controls="trend-panel" aria-selected="false" tabindex="-1" data-trend-days="1"><span>24h</span><span class="trend-change">—</span></button>
               <button type="button" id="trend-tab-3" role="tab" aria-controls="trend-panel" aria-selected="false" tabindex="-1" data-trend-days="3"><span>3 dias</span><span class="trend-change">—</span></button>
@@ -449,11 +450,12 @@
               <div class="monthly-heading-group">
                 <h2 id="monthly-heading">DISTRIBUIÇÃO MENSAL</h2>
               </div>
-              <span>MESES UTC</span>
+              <span>MESES · MANAUS</span>
             </div>
             <p id="monthly-status" class="status-message" role="status">Carregando distribuição mensal…</p>
+            <p class="status-message">Sensor de referência atual: somente NOAA-20.</p>
             <div class="monthly-legend">
-              <span><i class="monthly-legend-current"></i>Focos no ano corrente</span>
+              <span><i class="monthly-legend-current"></i>NOAA-20 no ano corrente</span>
               <span><i class="monthly-legend-average"></i><span id="monthly-legend-average-label">Média mensal de referência</span></span>
             </div>
             <div class="monthly-columns" aria-hidden="true"><span>vs. Mês ant.</span><span>vs. Média</span></div>
@@ -462,19 +464,16 @@
             <details class="fire-info">
               <summary aria-label="Informações sobre distribuição mensal">info</summary>
               <p id="monthly-baseline-note"></p>
-              <p>Referência: NPP-375 até 2019 e NOAA-20 desde 2020, na faixa diária definida em Manaus. Apenas anos com registros diários no mês são incluídos, o que não garante cobertura completa; os anos usados podem ser consultados ao passar o mouse sobre o mês ou por leitor de tela.</p>
-              <p>A referência difere da contagem do ano corrente, que cobre todas as horas do dia UTC e usa o satélite selecionado. O mês parcial é comparado a meses completos. Ambas as séries respeitam o território, independentemente do período do mapa.</p>
+              <p>Série única de referência: NPP-375 de 2012 a 2020 e NOAA-20 desde 2021, das 10h às 22h de Manaus. Apenas anos com registros diários no mês são incluídos; isso não garante cobertura completa. Consulte os anos usados ao passar o mouse ou por leitor de tela.</p>
+              <p>O ano corrente usa apenas NOAA-20 na mesma faixa horária, independentemente do satélite selecionado no mapa. O mês parcial é comparado a meses completos. Os dois satélites de referência não são equivalentes.</p>
               <p>“Novo” indica focos após uma base zero; zero contra zero é 0%. As cores indicam queda, estabilidade entre −15% e +15% ou aumento.</p>
             </details>
           </section>
         </div>
         <div id="anomaly-panel" hidden>
+        <p class="status-message">Satélite de referência atual: NOAA-20. Histórico: Suomi NPP (2012–2020) e NOAA-20 (desde 2021).</p>
         <section class="control-section" aria-labelledby="period-heading">
           <div class="section-title"><h2 id="period-heading">PERÍODO DE ANÁLISE</h2><span>JANELA LOCAL</span></div>
-          <div class="periods" role="group" aria-label="Modo temporal">
-            <button type="button" data-local-mode="completo" class="active" aria-pressed="true">Último dia completo</button>
-            <button type="button" data-local-mode="parcial" aria-pressed="false">Hoje (preliminar)</button>
-          </div>
           <div class="periods" role="group" aria-label="Selecionar período">
             <button type="button" data-days="1" aria-pressed="false">1d</button>
             <button type="button" data-days="3" aria-pressed="false">3d</button>
@@ -482,7 +481,7 @@
             <button type="button" data-days="15" aria-pressed="false">15d</button>
             <button type="button" data-days="30" aria-pressed="false">30d</button>
           </div>
-          <div class="period-summary"><span>LIMITES DAS JANELAS DIÁRIAS</span><strong id="period-label">Carregando…</strong></div>
+          <div class="period-summary"><span>ÚLTIMO DIA COMPLETO</span><strong id="period-label">Carregando…</strong></div>
         </section>
 
         <section id="anomaly-territory-view" class="control-section" aria-labelledby="anomaly-territory-heading">
@@ -519,7 +518,7 @@
             <section id="anomaly-major-section" class="anomaly-subsection" aria-labelledby="anomaly-major-heading">
               <div class="section-title">
                 <h3 id="anomaly-major-heading">MAIORES ANOMALIAS</h3>
-                <span>FOCOS / LIMITE</span>
+                <span>FOCOS</span>
               </div>
               <div id="anomaly-major-list" class="anomaly-ranking"></div>
             </section>
@@ -531,6 +530,8 @@
           <details class="fire-info">
             <summary>Sobre os dados</summary>
             <p>Uma célula entra no território quando contém pelo menos um foco atual atribuído pelas coordenadas originais. Uma célula pode intersectar mais de um território; por isso, somas entre municípios podem ultrapassar o total regional. O total regional conta cada célula uma única vez.</p>
+            <p>Em “Onde estão”, as barras são proporcionais ao maior número de hexágonos em anomalia por território ou, na lista de hexágonos, ao maior excesso de focos sobre o limite.</p>
+            <p>Em “Maiores anomalias”, a linha no cartão mostra apenas a soma móvel de focos nos últimos 30 dias; o limite aparece no detalhe expandido.</p>
             <p>As áreas agrupam células em anomalia que compartilham lados; uma área precisa ter ao menos três células. A análise compara contagens diárias das 10h às 22h (Manaus) com os anos válidos disponíveis. Sensores e cobertura variam; ausência de detecção não comprova ausência de fogo.</p>
           </details>
         </section>
@@ -554,6 +555,24 @@
               <div><span>MEDIANA</span><strong id="anomaly-hexagon-median">—</strong></div>
             </div>
             <p id="anomaly-hexagon-explanation" class="status-message" role="status"></p>
+            <section class="anomaly-subsection" aria-labelledby="anomaly-daily-heading">
+              <div class="section-title">
+                <h3 id="anomaly-daily-heading">ÚLTIMOS 30 DIAS</h3>
+                <span>SOMA MÓVEL / LIMITE</span>
+              </div>
+              <div class="trend-legend anomaly-chart-legend">
+                <span><i class="trend-daily"></i>Focos</span>
+                <span><i class="trend-mean"></i>Limite</span>
+              </div>
+              <div class="trend-visual anomaly-chart-visual">
+                <canvas id="anomaly-daily-chart" class="trend-chart" role="img" aria-label="Soma móvel de focos e limite calculado para cada data"></canvas>
+              </div>
+              <p id="anomaly-daily-chart-error" class="status-message error" role="status" hidden></p>
+              <details class="trend-details">
+                <summary>Ver valores diários</summary>
+                <div id="anomaly-daily-values"></div>
+              </details>
+            </section>
             <section class="anomaly-subsection" aria-labelledby="anomaly-annual-heading">
               <div class="section-title">
                 <h3 id="anomaly-annual-heading">MESMO PERÍODO EM CADA ANO</h3>
@@ -571,24 +590,6 @@
               <details class="trend-details">
                 <summary>Ver valores anuais</summary>
                 <div id="anomaly-annual-values"></div>
-              </details>
-            </section>
-            <section class="anomaly-subsection" aria-labelledby="anomaly-daily-heading">
-              <div class="section-title">
-                <h3 id="anomaly-daily-heading">ÚLTIMOS 30 DIAS</h3>
-                <span>SOMA MÓVEL / LIMITE</span>
-              </div>
-              <div class="trend-legend anomaly-chart-legend">
-                <span><i class="trend-daily"></i>Focos</span>
-                <span><i class="trend-mean"></i>Limite</span>
-              </div>
-              <div class="trend-visual anomaly-chart-visual">
-                <canvas id="anomaly-daily-chart" class="trend-chart" role="img" aria-label="Soma móvel de focos e limite calculado para cada data"></canvas>
-              </div>
-              <p id="anomaly-daily-chart-error" class="status-message error" role="status" hidden></p>
-              <details class="trend-details">
-                <summary>Ver valores diários</summary>
-                <div id="anomaly-daily-values"></div>
               </details>
             </section>
           </div>

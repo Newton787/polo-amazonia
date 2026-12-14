@@ -29,10 +29,10 @@ from shapely.geometry import Polygon
 TARGET_CRS = "EPSG:5880"
 OUTPUT_CRS = "EPSG:4326"
 LOCAL_TIMEZONE = "America/Manaus"
-REFERENCE_SWITCH_YEAR = 2020
+REFERENCE_FIRST_YEAR = 2012
+REFERENCE_SWITCH_YEAR = 2021
 REFERENCE_WINDOW_START_HOUR = 10
 REFERENCE_WINDOW_END_HOUR = 22
-BASELINE_YEARS = 10
 HEX_RADIUS_M = 2500.0
 SQRT3 = math.sqrt(3.0)
 DEFAULT_CHUNK_SIZE = 200_000
@@ -158,14 +158,14 @@ def period_for_year(target_start, target_end, year):
     return start, end
 
 
-def choose_complete_baseline_years(target_start, target_end, inputs, history_years=BASELINE_YEARS):
+def choose_complete_baseline_years(target_start, target_end, inputs):
     target_year = target_start.year
     complete_years = []
     missing_years = []
     periods = {}
-    for year in range(target_year - history_years, target_year):
+    for year in range(REFERENCE_FIRST_YEAR, target_year):
         start, end = period_for_year(target_start, target_end, year)
-        if coverage_contains(inputs, start, end):
+        if start.year >= REFERENCE_FIRST_YEAR and coverage_contains(inputs, start, end):
             complete_years.append(year)
             periods[year] = (start, end)
         else:
@@ -688,8 +688,8 @@ def run_pipeline(
             "window": "10:00 inclusive to 22:00 exclusive",
         },
         "sensor_policy": {
-            "historical_until_2019": "NPP-375",
-            "from_2020": "NOAA-20",
+            "historical_until_2020": "NPP-375",
+            "from_2021": "NOAA-20",
             "NOAA-21_in_reference": False,
         },
         "baseline_years_used": baseline_years,

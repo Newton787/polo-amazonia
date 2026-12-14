@@ -13,18 +13,20 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 if __package__:
-    from .etl_fishnet_anomalia import CsvInput, load_territory
+    from .etl_fishnet_anomalia import REFERENCE_FIRST_YEAR, CsvInput, load_territory
     from .fetch_bdqueimadas_daily import download_daily
     from .fishnet_temporal import import_inputs, open_database
+    from .incremental_fishnet import import_inputs as import_daily_inputs, open_database as open_daily_database
 else:
-    from etl_fishnet_anomalia import CsvInput, load_territory
+    from etl_fishnet_anomalia import REFERENCE_FIRST_YEAR, CsvInput, load_territory
     from fetch_bdqueimadas_daily import download_daily
     from fishnet_temporal import import_inputs, open_database
+    from incremental_fishnet import import_inputs as import_daily_inputs, open_database as open_daily_database
 
 
 MONTHLY_URL = "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/Brasil/"
 ANNUAL_URL = "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/anual/Brasil_todos_sats/"
-FIRST_YEAR = 2015
+FIRST_YEAR = REFERENCE_FIRST_YEAR
 RECHECK_DAYS = 3
 
 
@@ -59,10 +61,20 @@ def source_for_day(db, day):
     ).fetchone()
 
 
-def sync(db, boundary, now, source_dir=None):
+def sync(db, boundary, now, source_dir=None, daily_db=None):
     if now.tzinfo is None:
         raise ValueError("A atualização exige horário UTC com fuso.")
     today = now.astimezone(timezone.utc).date()
+    if daily_db is not None and (
+        db.execute("SELECT 1 FROM sources LIMIT 1").fetchone()
+        or daily_db.execute("SELECT 1 FROM sources LIMIT 1").fetchone()
+    ):
+        raise ValueError("A reconstrução simultânea exige duas bases novas e vazias.")
+
+    def ingest(item, replace_daily=False, partial=False):
+        import_inputs(db, [item], boundary, replace_daily=replace_daily, partial=partial)
+        if daily_db is not None and not partial:
+            import_daily_inputs(daily_db, [item], boundary, replace_daily=replace_daily)
     if source_dir is not None:
         source_dir = Path(source_dir)
         source_dir.mkdir(parents=True, exist_ok=True)
@@ -90,7 +102,7 @@ def sync(db, boundary, now, source_dir=None):
                     raise
                 logging.warning("Arquivo anual de %s indisponível; tentando arquivos mensais.", year)
                 continue
-            import_inputs(db, [CsvInput(path, first, last)], boundary)
+            ingest(CsvInput(path, first, last))
             release_source(path, last)
         cursor = date(FIRST_YEAR, 1, 1)
         while cursor < today.replace(day=1):
@@ -105,7 +117,7 @@ def sync(db, boundary, now, source_dir=None):
                         day = cursor + timedelta(days=offset)
                         download_daily(day, directory)
                         path = directory / f"focos_diario_br_{day:%Y%m%d}.csv"
-                        import_inputs(db, [CsvInput(path, day, day)], boundary, replace_daily=True)
+                        ingest(CsvInput(path, day, day), replace_daily=True)
                         release_source(path, day)
                 else:
                     name = f"bdqueimadas_{cursor.isoformat()}_{last.isoformat()}.csv"
@@ -117,7 +129,7 @@ def sync(db, boundary, now, source_dir=None):
                         if error.code != 404:
                             raise
                         download_source(url + ".zip", path, zipped=True)
-                    import_inputs(db, [CsvInput(path, cursor, last)], boundary)
+                    ingest(CsvInput(path, cursor, last))
                     release_source(path, last)
             cursor = last + timedelta(days=1)
         day = cursor
@@ -136,8 +148,7 @@ def sync(db, boundary, now, source_dir=None):
                     continue
                 raise
             path = directory / f"focos_diario_br_{day:%Y%m%d}.csv"
-            import_inputs(db, [CsvInput(path, day, day)], boundary,
-                          replace_daily=True, partial=day == today)
+            ingest(CsvInput(path, day, day), replace_daily=True, partial=day == today)
             release_source(path, day)
             day += timedelta(days=1)
 
@@ -147,11 +158,22 @@ def main(argv=None):
     parser.add_argument("--database", type=Path, required=True)
     parser.add_argument("--territory", type=Path, required=True)
     parser.add_argument("--source-dir", type=Path)
+    parser.add_argument("--bootstrap-daily", type=Path,
+                        help="Reconstruir simultaneamente uma base diária nova.")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     boundary = load_territory(args.territory)
-    with closing(open_database(args.database, boundary)) as db:
-        sync(db, boundary, datetime.now(timezone.utc), args.source_dir)
+    if args.bootstrap_daily:
+        if args.database.exists() or args.bootstrap_daily.exists():
+            raise FileExistsError("A reconstrução exige caminhos de bases ainda inexistentes.")
+        if args.database.resolve() == args.bootstrap_daily.resolve():
+            raise ValueError("As bases temporal e diária devem ter caminhos diferentes.")
+        with closing(open_database(args.database, boundary)) as db, \
+             closing(open_daily_database(args.bootstrap_daily, boundary)) as daily_db:
+            sync(db, boundary, datetime.now(timezone.utc), args.source_dir, daily_db)
+    else:
+        with closing(open_database(args.database, boundary)) as db:
+            sync(db, boundary, datetime.now(timezone.utc), args.source_dir)
 
 
 if __name__ == "__main__":

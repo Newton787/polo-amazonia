@@ -19,10 +19,10 @@ import pandas as pd
 import shapely
 
 if __package__:
-    from .etl_fishnet_anomalia import LOCAL_TIMEZONE, discover_csv_inputs, reference_mask, reference_sensor, required_utc_dates, resolve_csv_columns
+    from .etl_fishnet_anomalia import LOCAL_TIMEZONE, REFERENCE_FIRST_YEAR, discover_csv_inputs, reference_mask, reference_sensor, required_utc_dates, resolve_csv_columns
     from .etl_focos_operacionais import AREAS, STATE_CROSS_AREAS, DAILY_URL, MONTHLY_URL, load_areas
 else:
-    from etl_fishnet_anomalia import LOCAL_TIMEZONE, discover_csv_inputs, reference_mask, reference_sensor, required_utc_dates, resolve_csv_columns
+    from etl_fishnet_anomalia import LOCAL_TIMEZONE, REFERENCE_FIRST_YEAR, discover_csv_inputs, reference_mask, reference_sensor, required_utc_dates, resolve_csv_columns
     from etl_focos_operacionais import AREAS, STATE_CROSS_AREAS, DAILY_URL, MONTHLY_URL, load_areas
 
 
@@ -189,11 +189,11 @@ def combine(input_dir, territory, output_dir, current_year):
     boundary, layers, _ = load_areas(territory)
     fingerprint = territory_hash(boundary, layers)
     years = []
-    for year in range(current_year - 10, current_year):
-        path = input_dir / f"focos_historicos_{year}.json.gz"
+    for year in range(REFERENCE_FIRST_YEAR, current_year):
+        path = input_dir / f"focos_historicos_v4_{year}.json.gz"
         with gzip.open(path, "rt", encoding="utf-8") as file:
             item = json.load(file)
-        if item.get("year") != year or item.get("version") != 3 or item.get("territory_sha256") != fingerprint:
+        if item.get("year") != year or item.get("version") != 4 or item.get("territory_sha256") != fingerprint:
             raise ValueError(f"Histórico incompatível com o território ou a versão: {path}.")
         years.append(item)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -214,8 +214,8 @@ def export(input_dir, territory, output_dir, years):
         if not paths:
             raise ValueError(f"Sem arquivos históricos para {year}.")
         result = aggregate_year(paths, year, boundary, layers)
-        result.update({"version": 3, "territory_sha256": fingerprint})
-        output = output_dir / f"focos_historicos_{year}.json.gz"
+        result.update({"version": 4, "territory_sha256": fingerprint})
+        output = output_dir / f"focos_historicos_v4_{year}.json.gz"
         with gzip.open(output, "wt", encoding="utf-8") as file:
             json.dump(result, file, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 

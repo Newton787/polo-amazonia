@@ -1,4 +1,5 @@
 import unittest
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 import gzip
 import io
@@ -12,7 +13,7 @@ import geopandas as gpd
 from pyproj import Transformer
 from shapely.geometry import box
 
-from scripts.etl_focos_operacionais import annual_older_urls, daily_counts, enrich, load_records, merge_sources, monthly_urls, run, source_urls, window_counts
+from scripts.etl_focos_operacionais import add_annual_features, annual_product, annual_older_urls, daily_counts, enrich, load_records, merge_sources, monthly_urls, run, source_urls, window_counts
 from scripts.historico_focos_mensais import aggregate_year, combine, main as historical_main, territory_hash
 from scripts.prepare_base_layers import prepare
 from tests import test_prepare_base_layers
@@ -21,6 +22,25 @@ from tests import test_prepare_base_layers
 class OperationalFireTests(unittest.TestCase):
     def setUp(self):
         self.end = datetime(2026, 12, 7, 7, 30, tzinfo=timezone.utc)
+
+    def test_monthly_reference_uses_noaa20_and_local_window(self):
+        events = [
+            ("2026-01-31T13:59:00Z", "NOAA-20"),
+            ("2026-01-31T14:00:00Z", "NOAA-20"),
+            ("2026-02-01T01:59:00Z", "NOAA-20"),
+            ("2026-02-01T02:00:00Z", "NOAA-20"),
+            ("2026-01-31T14:00:00Z", "NOAA-21"),
+        ]
+        features = [{"properties": {
+            "id": str(index), "satellite": sensor, "acq_datetime_utc": timestamp,
+            "areas": {kind: [] for kind in ("estados", "municipios", "ucs", "tis")},
+        }} for index, (timestamp, sensor) in enumerate(events)]
+        counts = Counter()
+        add_annual_features(counts, set(), features, 2026)
+        product = annual_product(counts, datetime(2026, 2, 1, 3, tzinfo=timezone.utc), [])
+        self.assertEqual(product["months"][0]["reference"]["total"], 2)
+        self.assertEqual(product["months"][1]["reference"]["total"], 0)
+        self.assertEqual(product["months"][0]["satellites"]["NOAA-21"]["total"], 1)
 
     def test_recent_files_cover_publication_window_and_utc_day_boundary(self):
         daily, recent = source_urls(self.end)
@@ -281,14 +301,14 @@ outside,5,-54,NOAA-21,2026-12-07 06:00:00,
                   for kind in ("estados", "municipios", "ucs", "tis")}
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            for year in range(2016, 2026):
-                with gzip.open(root / f"focos_historicos_{year}.json.gz", "wt", encoding="utf-8") as file:
-                    json.dump({"year": year, "version": 3, "territory_sha256": territory_hash(boundary, layers)}, file)
+            for year in range(2012, 2026):
+                with gzip.open(root / f"focos_historicos_v4_{year}.json.gz", "wt", encoding="utf-8") as file:
+                    json.dump({"year": year, "version": 4, "territory_sha256": territory_hash(boundary, layers)}, file)
             with patch("scripts.historico_focos_mensais.load_areas", return_value=(boundary, layers, {})):
                 combine(root, None, root, 2026)
-                self.assertEqual(len(json.loads((root / "focos_historicos.json").read_text(encoding="utf-8"))["years"]), 10)
-                with gzip.open(root / "focos_historicos_2025.json.gz", "wt", encoding="utf-8") as file:
-                    json.dump({"year": 2025, "version": 3, "territory_sha256": "wrong"}, file)
+                self.assertEqual(len(json.loads((root / "focos_historicos.json").read_text(encoding="utf-8"))["years"]), 14)
+                with gzip.open(root / "focos_historicos_v4_2025.json.gz", "wt", encoding="utf-8") as file:
+                    json.dump({"year": 2025, "version": 4, "territory_sha256": "wrong"}, file)
                 with self.assertRaisesRegex(ValueError, "incompatível"):
                     combine(root, None, root, 2026)
 

@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   atualizar:
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 12 * * *' || github.event.schedule == '0 20 * * *' || github.event.schedule == '0 23 * * *' || github.event.schedule == '30 2 * * *'
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 12 * * *' || github.event.schedule == '30 8 * * *' || github.event.schedule == '0 20 * * *' || github.event.schedule == '0 23 * * *' || github.event.schedule == '30 2 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
@@ -41,30 +41,36 @@ jobs:
             exit 1
           fi
           mkdir -p data/cache
-          gh release download "$tag" --pattern fishnet_diario.sqlite.gz --pattern territory.gpkg --dir data/cache
-          gzip -dc data/cache/fishnet_diario.sqlite.gz > data/cache/fishnet_diario.sqlite
-          python -c "import sqlite3; c=sqlite3.connect('data/cache/fishnet_diario.sqlite'); result=c.execute('PRAGMA integrity_check').fetchone()[0]; c.close(); assert result == 'ok', result"
-          if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq fishnet_temporal_v2.sqlite.gz; then
-            gh release download "$tag" --pattern fishnet_temporal_v2.sqlite.gz --dir data/cache
-            gzip -dc data/cache/fishnet_temporal_v2.sqlite.gz > data/cache/fishnet_temporal_v2.sqlite
-            python -c "import sqlite3; c=sqlite3.connect('data/cache/fishnet_temporal_v2.sqlite'); result=c.execute('PRAGMA integrity_check').fetchone()[0]; c.close(); assert result == 'ok', result"
+          gh release download "$tag" --pattern territory.gpkg --dir data/cache
+          gh release view "$tag" --json assets --jq '.assets[].name' > data/cache/assets.txt
+          if grep -Fxq fishnet_diario_v2.sqlite.gz data/cache/assets.txt && grep -Fxq fishnet_temporal_v3.sqlite.gz data/cache/assets.txt; then
+            gh release download "$tag" --pattern fishnet_diario_v2.sqlite.gz --pattern fishnet_temporal_v3.sqlite.gz --dir data/cache
+            gzip -dc data/cache/fishnet_diario_v2.sqlite.gz > data/cache/fishnet_diario_v2.sqlite
+            gzip -dc data/cache/fishnet_temporal_v3.sqlite.gz > data/cache/fishnet_temporal_v3.sqlite
+            for db in data/cache/fishnet_diario_v2.sqlite data/cache/fishnet_temporal_v3.sqlite; do
+              python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); result=c.execute('PRAGMA integrity_check').fetchone()[0]; c.close(); assert result == 'ok', result" "$db"
+            done
+          elif grep -Fxq fishnet_diario_v2.sqlite.gz data/cache/assets.txt || grep -Fxq fishnet_temporal_v3.sqlite.gz data/cache/assets.txt; then
+            echo "Snapshot histórico incompleto: ambas as bases devem estar presentes." >&2
+            exit 1
           fi
-      - name: Migrar a referência histórica
+      - name: Reconstruir ou atualizar bases históricas
         shell: bash
         run: |
           set -euo pipefail
-          gh release download polo-focos-referencia-v2 --pattern correcao_2019.json.gz --dir data/cache
-          python scripts/migrate_reference_2020.py --database data/cache/fishnet_diario.sqlite --territory data/cache/territory.gpkg --patch data/cache/correcao_2019.json.gz
+          if [ ! -f data/cache/fishnet_diario_v2.sqlite ]; then
+            python scripts/atualiza_fishnet_temporal.py --database data/cache/fishnet_temporal_v3.sqlite --bootstrap-daily data/cache/fishnet_diario_v2.sqlite --territory data/cache/territory.gpkg --source-dir data/cache/anomalia-fontes
+          else
+            python scripts/atualiza_fishnet_temporal.py --database data/cache/fishnet_temporal_v3.sqlite --territory data/cache/territory.gpkg --source-dir data/cache/anomalia-fontes
+          fi
       - name: Obter dias UTC encerrados e atualizar contagens
         shell: bash
         run: |
           set -euo pipefail
-          python scripts/fetch_bdqueimadas_daily.py --database data/cache/fishnet_diario.sqlite --output-dir data/cache/daily
+          python scripts/fetch_bdqueimadas_daily.py --database data/cache/fishnet_diario_v2.sqlite --output-dir data/cache/daily
           if compgen -G 'data/cache/daily/*.csv' > /dev/null; then
-            python scripts/incremental_fishnet.py --database data/cache/fishnet_diario.sqlite --territory data/cache/territory.gpkg import --input-dir data/cache/daily --replace-daily
+            python scripts/incremental_fishnet.py --database data/cache/fishnet_diario_v2.sqlite --territory data/cache/territory.gpkg import --input-dir data/cache/daily --replace-daily
           fi
-      - name: Atualizar histórico temporal dos hexágonos
-        run: python scripts/atualiza_fishnet_temporal.py --database data/cache/fishnet_temporal_v2.sqlite --territory data/cache/territory.gpkg --source-dir data/cache/anomalia-fontes
       - name: Gerar janelas e preparar release
         shell: bash
         run: |
@@ -73,14 +79,14 @@ jobs:
           gzip -dc data/cache/territorios_operacionais.gpkg.gz > data/cache/territorios_operacionais.gpkg
           python -c "import sqlite3; c=sqlite3.connect('data/cache/territorios_operacionais.gpkg'); result=c.execute('PRAGMA integrity_check').fetchone()[0]; c.close(); assert result == 'ok', result"
           end="$(python -c 'from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc).date() - timedelta(days=2)).isoformat())')"
-          python scripts/incremental_fishnet.py --database data/cache/fishnet_diario.sqlite --territory data/cache/territory.gpkg export --end "$end" --output-dir data/live
+          python scripts/incremental_fishnet.py --database data/cache/fishnet_diario_v2.sqlite --territory data/cache/territory.gpkg export --end "$end" --output-dir data/live
           for days in 1 3 7 15 30; do
-            python scripts/distribuicao_focos.py --database data/cache/fishnet_diario.sqlite --end "$end" --days "$days" --output-dir "data/cache/distribuicao_${days}d" --public-output "data/live/distribuicao_focos_${days}d.json" --territories data/cache/territorios_operacionais.gpkg
+            python scripts/distribuicao_focos.py --database data/cache/fishnet_diario_v2.sqlite --end "$end" --days "$days" --output-dir "data/cache/distribuicao_${days}d" --public-output "data/live/distribuicao_focos_${days}d.json" --territories data/cache/territorios_operacionais.gpkg
           done
-          python scripts/produtos_anomalia_local.py --database data/cache/fishnet_temporal_v2.sqlite --boundary data/cache/territory.gpkg --territories data/cache/territorios_operacionais.gpkg --output-dir data/live --source-dir data/cache/anomalia-fontes
-          gzip -n -c data/cache/fishnet_diario.sqlite > data/cache/fishnet_diario.sqlite.gz
-          gzip -n -c data/cache/fishnet_temporal_v2.sqlite > data/cache/fishnet_temporal_v2.sqlite.gz
-          for file in data/cache/fishnet_diario.sqlite.gz data/cache/fishnet_temporal_v2.sqlite.gz data/cache/territory.gpkg data/live/*.json data/live/*.geojson; do
+          python scripts/produtos_anomalia_local.py --database data/cache/fishnet_temporal_v3.sqlite --boundary data/cache/territory.gpkg --territories data/cache/territorios_operacionais.gpkg --output-dir data/live --source-dir data/cache/anomalia-fontes
+          gzip -n -c data/cache/fishnet_diario_v2.sqlite > data/cache/fishnet_diario_v2.sqlite.gz
+          gzip -n -c data/cache/fishnet_temporal_v3.sqlite > data/cache/fishnet_temporal_v3.sqlite.gz
+          for file in data/cache/fishnet_diario_v2.sqlite.gz data/cache/fishnet_temporal_v3.sqlite.gz data/cache/territory.gpkg data/live/*.json data/live/*.geojson; do
             if [ "$(stat -c %s "$file")" -ge 2147483648 ]; then
               echo "Arquivo excede o limite de release: $file" >&2
               exit 1
@@ -91,7 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="polo-data-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" data/cache/fishnet_diario.sqlite.gz data/cache/fishnet_temporal_v2.sqlite.gz data/cache/territory.gpkg data/live/*.json data/live/*.geojson \
+          gh release create "$tag" data/cache/fishnet_diario_v2.sqlite.gz data/cache/fishnet_temporal_v3.sqlite.gz data/cache/territory.gpkg data/live/*.json data/live/*.geojson \
             --target "$GITHUB_SHA" --title "POLO dados ${GITHUB_RUN_ID}" \
             --notes "Contagens diárias agregadas e janelas fixas de anomalia. CSVs brutos não incluídos." --latest
   preparar-focos:
@@ -119,6 +125,11 @@ jobs:
             exit 1
           fi
           mkdir -p data/live data/cache
+          gh release view "$tag" --json assets --jq '.assets[].name' > data/cache/assets.txt
+          if ! grep -Fxq fishnet_diario_v2.sqlite.gz data/cache/assets.txt || ! grep -Fxq fishnet_temporal_v3.sqlite.gz data/cache/assets.txt; then
+            echo "Snapshot histórico ainda não foi reconstruído para a nova série." >&2
+            exit 1
+          fi
           gh release download "$tag" --pattern 'anomalia_hex_5km_*d.json' --dir data/live
           for days in 1 3 7 15 30; do test -s "data/live/anomalia_hex_5km_${days}d.json"; done
           gh release download "$tag" --pattern 'distribuicao_focos_*d.json' --dir data/live
@@ -140,11 +151,11 @@ jobs:
           mkdir -p data/cache/historico-mensal
           gh release view "$tag" --json assets --jq '.assets[].name' > data/cache/historico-assets.txt
           year="$(date -u +%Y)"
-          for ((y=year-10; y<year; y++)); do
-            asset="focos_historicos_${y}.json.gz"
+          for ((y=2012; y<year; y++)); do
+            asset="focos_historicos_v4_${y}.json.gz"
             if grep -Fxq "$asset" data/cache/historico-assets.txt; then
               gh release download "$tag" --pattern "$asset" --dir data/cache/historico-mensal
-              if python -c 'import gzip,json,sys; sys.exit(0 if json.load(gzip.open(sys.argv[1], "rt", encoding="utf-8")).get("version") == 3 else 1)' "data/cache/historico-mensal/$asset"; then
+              if python -c 'import gzip,json,sys; sys.exit(0 if json.load(gzip.open(sys.argv[1], "rt", encoding="utf-8")).get("version") == 4 else 1)' "data/cache/historico-mensal/$asset"; then
                 continue
               fi
               rm "data/cache/historico-mensal/$asset"

@@ -58,7 +58,7 @@ def build_products(payload, memberships, layers, catalog, mode, days, updated_at
         "janela_dias": days, "periodo_inicio": start.isoformat(), "periodo_fim": end.isoformat(),
         "atualizado_em": updated_at.isoformat(), "corte_us": payload.get("corte_us"),
         "timezone": LOCAL_TIMEZONE, "horario_diario": "10:00-22:00",
-        "sensor_nota": "NPP-375 até 2019; NOAA-20 desde 2020. Os sensores têm observações diferentes.",
+        "sensor_nota": "NPP-375 até 2020; NOAA-20 desde 2021. Os sensores têm observações diferentes.",
     }
     if payload["estado"] != "disponivel":
         if payload.get("motivo"):
@@ -218,7 +218,7 @@ def build_daily_series(daily, sources, cell_ids, end, days, updated_at):
     for current_date in dates:
         periods, _ = historical_periods(current_date, days)
         valid = [(year, first, last) for year, (first, last) in periods.items()
-                 if has_coverage(sources, first, last)]
+                 if first.year >= LOCAL_CONFIG["primeiro_ano"] and has_coverage(sources, first, last)]
         historical.append(valid)
         for _, first, last in valid:
             required_days.update(
@@ -293,8 +293,8 @@ def export_products(db, boundary, layers, catalog, now, output_dir, source_dir):
     if now.tzinfo is None:
         raise ValueError("O horário de atualização deve incluir fuso horário.")
     metadata = dict(db.execute("SELECT key, value FROM metadata"))
-    if metadata.get("schema_version") != "2" or metadata.get("assignment") != "direct":
-        raise ValueError("A análise local exige uma base temporal v2 com atribuição direta.")
+    if metadata.get("schema_version") != "3" or metadata.get("assignment") != "direct":
+        raise ValueError("A análise local exige uma base temporal v3 com atribuição direta.")
     local_now = now.astimezone(ZoneInfo(LOCAL_TIMEZONE))
     today = local_now.date()
     complete_end = today if local_now.hour >= 22 else today - timedelta(days=1)

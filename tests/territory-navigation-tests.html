@@ -50,7 +50,7 @@
   <section id="thermal-trend-section" hidden><button id="thermal-trend-back">Voltar</button><p id="thermal-trend-status"></p><div id="thermal-trend-content" hidden><div class="trend-visual" style="width: 320px"><canvas id="thermal-trend-chart"></canvas><div class="thermal-trend-dates"><span id="thermal-trend-start-date"></span><span id="thermal-trend-end-date"></span></div></div><p id="thermal-chart-error" hidden></p><div id="thermal-trend-values"></div></div></section>
   <p id="thermal-status"></p><span id="thermal-total"></span><span id="thermal-grouped"></span><span id="thermal-updated"></span>
   <script type="module">
-    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=65";
+    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=69";
     import { fireAgeBand, fireDisplayAgeBand, FIRE_AGE_BANDS, FIRE_DISPLAY_AGE_BANDS } from "../assets/js/fire-age.js?v=4";
     import { calcularVariacao24h, calcularVariacaoJanela, calcularSerieMediaMovel } from "../assets/js/fire-trend.js?v=14";
     import { initThermalAnomaly, thermalInactiveOpacity, thermalSeries } from "../assets/js/thermal-anomaly.js?v=33";
@@ -134,7 +134,7 @@
     }
     const annual = {
       year: annualYear, end_utc_inclusive: `${annualYear}-01-31T23:59:00Z`,
-      months: [{ month: 1, satellites: annualSatellites }],
+      months: [{ month: 1, satellites: annualSatellites, reference: annualSatellites["NOAA-20"] }],
     };
     const bands = ["6h", "12h", "24h", "3d", "7d", "15d", "30d", "90d"].map((window, index) => {
       const features = fires.features.filter((feature) => {
@@ -164,15 +164,15 @@
     const periodCounts = { end_utc_inclusive: fires.metadata.end_utc_inclusive, bands,
       trend_24h: { atual: annualSatellites, anterior: { "NOAA-20": emptyStats(), "NOAA-21": emptyStats() } } };
     const historical = {
-      years: Array.from({ length: 10 }, (_, index) => ({
-        year: annualYear - 10 + index,
+      years: Array.from({ length: annualYear - 2012 }, (_, index) => ({
+        year: 2012 + index,
         months: Array.from({ length: 12 }, (_, monthIndex) => ({
           month: monthIndex + 1,
           reference: (() => {
-            const available = monthIndex === 0 && (index === 9 || index === 8);
-            const factor = index === 8 ? 2 : 1;
+            const available = monthIndex === 0 && index >= annualYear - 2012 - 2;
+            const factor = index === annualYear - 2012 - 2 ? 2 : 1;
             const original = annualSatellites["NOAA-20"];
-            const stats = { sensor: annualYear - 10 + index < 2020 ? "NPP-375" : "NOAA-20",
+            const stats = { sensor: 2012 + index < 2021 ? "NPP-375" : "NOAA-20",
               available, observed_days: available ? 31 : 0, total: original.total * factor };
             for (const kind of ["estados", "municipios", "ucs", "tis"]) {
               stats[kind] = original[kind].map(([ids, count]) => [ids, count * factor]);
@@ -331,9 +331,9 @@
       assert(document.getElementById("territory-list-title").textContent === title &&
         document.getElementById("map-place").textContent === place &&
         total() === String(expectedCount) &&
-        chart?.data.datasets[1].data.at(-1) === expectedCount &&
-        dailyRows[dailyRows.length - 1]?.cells[1].textContent === String(expectedCount) &&
-        monthlyCount === String(expectedCount),
+        chart?.data.datasets[1].data.at(-1) === 2 &&
+        dailyRows[dailyRows.length - 1]?.cells[1].textContent === "2" &&
+        monthlyCount === "2",
       `Resumo, evolução e distribuição mensal devem refletir ${kind}.`);
       if (kind !== "unidades de conservação") {
         assert(document.getElementById("uc-sphere-section").hidden, "Cards por esfera devem aparecer apenas no recorte de UCs.");
@@ -503,6 +503,14 @@
         [...document.querySelectorAll("[data-fire-window]")].map((button) => button.getAttribute("aria-pressed")).join(",") ===
         "true,true,true,true,false,false,false,false",
       "A seleção inicial deve carregar 3d com somente as quatro primeiras faixas ativas.");
+      const currentMonthly = () => document.querySelector("#monthly-list .monthly-value-current")?.firstChild?.textContent;
+      const currentTrend = () => Chart.getChart(document.getElementById("trend-chart")).data.datasets[1].data.at(-1);
+      assert(currentMonthly() === "2", "A distribuição mensal deve usar apenas NOAA-20.");
+      assert(currentTrend() === 2, "A evolução comparada à média deve usar apenas NOAA-20.");
+      selectSatellite("NOAA-21");
+      assert(total() === "2" && currentMonthly() === "2" && currentTrend() === 2,
+        "O filtro operacional NOAA-21 não deve alterar as comparações de referência NOAA-20.");
+      selectSatellite("ambos");
       const previousBands = periodCounts.bands;
       periodCounts.bands = previousBands.map(({ window }, index) => ({
         window,
@@ -955,8 +963,8 @@
       "Cards de UCs devem contar focos por esfera usando os vínculos do catálogo.");
       selectUcSphere("Federal");
       const filteredUcChart = Chart.getChart(document.getElementById("trend-chart"));
-      assert(total() === "2" && filteredUcChart.data.datasets[1].data.at(-1) === 2 &&
-        document.querySelector("#monthly-list .monthly-value-current").firstChild.textContent === "2" &&
+      assert(total() === "2" && filteredUcChart.data.datasets[1].data.at(-1) === 1 &&
+        document.querySelector("#monthly-list .monthly-value-current").firstChild.textContent === "1" &&
         document.querySelector('[data-uc-sphere="Federal"]').getAttribute("aria-pressed") === "true" &&
         ucSphereTotal("federal") === "2" && ucSphereTotal("municipal") === "—" &&
         ucSphereTotal("estadual") === "—" && rankRow("Parque") && !rankRow("Reserva"),
@@ -986,7 +994,7 @@
       assert(total() === "3", "Foco compartilhado entre UCs deve ser contado uma única vez.");
       assert(ucSphereTotal("municipal") === "1" && ucSphereTotal("estadual") === "2" && ucSphereTotal("federal") === "2",
         "Totais por esfera devem acompanhar a inclusão de outra UC.");
-      assert(document.getElementById("monthly-list").textContent.includes("3"), "Série anual deve contar uma vez focos em UCs sobrepostas.");
+      assert(document.querySelector("#monthly-list .monthly-value-current").firstChild.textContent === "2", "Série anual deve contar apenas NOAA-20 uma vez em UCs sobrepostas.");
       assert(document.querySelector(".monthly-row small").textContent === "3*" &&
         document.querySelector(".monthly-row").title.includes("2 anos"),
       "Média de referência deve contar a união de UCs e informar anos disponíveis.");
@@ -1010,10 +1018,10 @@
       assert(rankRow("Parque").style.getPropertyValue("--bar-width") === "50%" &&
         rankRow("Parque").querySelector(".territory-rank-percent").textContent === "50,0%",
       "Barras e percentuais devem acompanhar o filtro de satélite.");
-      assert(document.getElementById("monthly-list").textContent.includes("2"), "Série anual deve acompanhar o filtro de satélite.");
+      assert(document.querySelector("#monthly-list .monthly-value-current").firstChild.textContent === "2", "Série mensal deve manter NOAA-20 como referência.");
       assert(document.querySelector(".monthly-row small").textContent === "3*", "Média de referência deve ser independente do satélite operacional.");
       assert(document.getElementById("monthly-baseline-status").textContent === "" &&
-        document.getElementById("monthly-baseline-note").textContent.includes("* Média com menos de 10 anos."),
+        document.getElementById("monthly-baseline-note").textContent.includes("* Média sem todos os anos desde 2012."),
       "Nota da média deve ficar separada do estado de carregamento e erro.");
       const monthlyRow = document.querySelector(".monthly-row");
       assert(monthlyRow.querySelector(".monthly-bar-current") && monthlyRow.querySelector(".monthly-bar-average") &&
@@ -1028,7 +1036,7 @@
         document.querySelectorAll(".monthly-row")[1].querySelector(".monthly-value-current").textContent === "—" &&
         monthlyRow.dataset.partial === "true",
       "Exibir 12 meses sem tratar meses futuros como zero e identificar o mês parcial.");
-      annual.months.push({ month: 2, satellites: { "NOAA-20": emptyStats(), "NOAA-21": emptyStats() } });
+      annual.months.push({ month: 2, reference: emptyStats(), satellites: { "NOAA-20": emptyStats(), "NOAA-21": emptyStats() } });
       annual.end_utc_inclusive = `${annualYear}-02-15T00:00:00Z`;
       refreshSatellite();
       assert(document.querySelectorAll(".monthly-row")[1].querySelector(".monthly-badge-previous").textContent === "-100%" &&
@@ -1039,8 +1047,8 @@
       annual.months.pop();
       annual.end_utc_inclusive = `${annualYear}-01-31T23:59:00Z`;
       refreshSatellite();
-      historical.years[8].months[0].reference.available = false;
-      historical.years[9].months[0].reference.available = false;
+      historical.years.at(-2).months[0].reference.available = false;
+      historical.years.at(-1).months[0].reference.available = false;
       selectSatellite("NOAA-21");
       assert(total() === "1" && document.getElementById("territory-noaa-20").textContent === "—" &&
         document.getElementById("territory-noaa-20-note").textContent === "Não selecionado" &&
@@ -1051,10 +1059,11 @@
       "Filtro NOAA-21 deve atualizar os cartões e o total.");
       assert(document.querySelector(".monthly-row small").textContent === "—" &&
         document.querySelector(".monthly-row").dataset.average === "none" &&
+        document.querySelector("#monthly-list .monthly-value-current").firstChild.textContent === "2" &&
         document.querySelector(".monthly-row").style.getPropertyValue("--average-width") === "0%",
       "Sem anos disponíveis, não mostrar média zero ou barra de referência.");
-      historical.years[8].months[0].reference.available = true;
-      historical.years[9].months[0].reference.available = true;
+      historical.years.at(-2).months[0].reference.available = true;
+      historical.years.at(-1).months[0].reference.available = true;
       selectSatellite("ambos");
       assert(document.querySelector('[data-fire-satellite="ambos"]').getAttribute("aria-pressed") === "true" &&
         document.querySelector('[data-fire-satellite="NOAA-21"]').getAttribute("aria-pressed") === "false" &&
@@ -1102,30 +1111,30 @@
         document.querySelector('[data-fire-window="24h"] .fire-period-count').textContent === "1",
       "Contagens por faixa devem respeitar a união de TIs sem duplicação.");
       const lastTrendRow = () => document.querySelector("#trend-values tbody tr:last-child");
-      assert(lastTrendRow().cells[1].textContent === "3" && lastTrendRow().cells[2].textContent === "0,9",
+      assert(lastTrendRow().cells[1].textContent === "2" && lastTrendRow().cells[2].textContent === "0,6",
         "Gráfico deve respeitar a união de territórios e calcular média móvel de 7 dias.");
       const chart = document.getElementById("trend-chart");
-      assert(Chart.getChart(chart)?.data.datasets[1].data.at(-1) === 3 &&
+      assert(Chart.getChart(chart)?.data.datasets[1].data.at(-1) === 2 &&
         document.querySelector('[data-trend-days="1"] .trend-change').textContent === "▲ Novo",
       "Gráfico e indicador de 24h devem respeitar a união de TIs.");
       document.querySelector('[data-trend-days="1"]').click();
-      assert(document.getElementById("trend-status").textContent.includes("3 focos") &&
+      assert(document.getElementById("trend-status").textContent.includes("2 focos") &&
         Chart.getChart(chart).data.datasets[0].borderDash.length > 0 && !document.getElementById("trend-24h-note").hidden,
       "24h deve mostrar o total móvel, a linha de referência tracejada e a distinção do dia UTC.");
       document.querySelector('[data-trend-days="30"]').click();
-      assert(lastTrendRow().cells[2].textContent === "0,2" &&
+      assert(lastTrendRow().cells[2].textContent === "0,1" &&
         document.querySelector('[data-trend-days="30"]').getAttribute("aria-selected") === "true",
       "Média móvel de 30 dias deve incluir o dia parcial corrente.");
       const fullDays = daily.days;
       daily.days = fullDays.slice(-30);
       refreshSatellite();
       assert(document.querySelector('[data-trend-days="30"] .trend-change').textContent === "—" &&
-      document.getElementById("trend-status").textContent.includes("0,2/dia") && lastTrendRow().cells[2].textContent === "0,2",
+      document.getElementById("trend-status").textContent.includes("0,1/dia") && lastTrendRow().cells[2].textContent === "0,1",
       "Com 30 dias, a média existe, mas a comparação de 30 dias deve permanecer indisponível.");
       daily.days = fullDays;
       refreshSatellite();
       document.querySelector('[data-trend-days="15"]').click();
-      assert(lastTrendRow().cells[2].textContent === "0,4", "Média móvel de 15 dias deve incluir o dia parcial corrente.");
+      assert(lastTrendRow().cells[2].textContent === "0,3", "Média móvel de 15 dias deve incluir o dia parcial corrente.");
       assert(document.getElementById("territory-list-title").textContent === "TERRAS INDÍGENAS", "Lista deve mostrar TIs.");
       controller.setVisible(false);
       clickText(path, "Terra indígena");
@@ -1154,12 +1163,12 @@
         document.getElementById("territory-noaa-20").textContent === "0" &&
         document.getElementById("territory-noaa-21").textContent === "1",
       "A faixa 12h isolada deve incluir o foco de 6h e excluir os de 1h e 12h.");
-      assert(document.getElementById("monthly-list").textContent.includes("4"), "Série anual não deve ser limitada ao período do mapa.");
+      assert(document.querySelector("#monthly-list .monthly-value-current").firstChild.textContent === "2", "Série mensal deve usar NOAA-20 sem ser limitada ao período do mapa.");
       selectSatellite("NOAA-20");
       assert(periodCount("6h") === "1" && periodCount("12h") === "0" && periodCount("24h") === "1",
         "Contagens devem respeitar o filtro de satélite independentemente das faixas selecionadas.");
       assert(lastTrendRow().cells[1].textContent === "2" && lastTrendRow().cells[2].textContent === "0,3",
-        "Gráfico deve atualizar os valores ao trocar o satélite.");
+        "Gráfico de referência deve permanecer em NOAA-20 ao trocar o satélite operacional.");
       assert([...rows.querySelectorAll("button")].every((item) => item.style.getPropertyValue("--bar-width") === "0%" &&
         item.querySelector(".territory-rank-percent").textContent === "—"),
       "Lista sem focos deve ter barras vazias e percentuais indisponíveis.");

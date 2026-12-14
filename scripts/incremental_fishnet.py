@@ -14,7 +14,7 @@ import shapely
 
 try:
     from .etl_fishnet_anomalia import (
-        BASELINE_YEARS,
+        REFERENCE_FIRST_YEAR,
         DEFAULT_CHUNK_SIZE,
         LOCAL_TIMEZONE,
         TARGET_CRS,
@@ -33,7 +33,7 @@ try:
     )
 except ImportError:
     from etl_fishnet_anomalia import (
-        BASELINE_YEARS,
+        REFERENCE_FIRST_YEAR,
         DEFAULT_CHUNK_SIZE,
         LOCAL_TIMEZONE,
         TARGET_CRS,
@@ -53,7 +53,7 @@ except ImportError:
 
 
 PERIOD_DAYS = (1, 3, 7, 15, 30)
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 
 
 def file_hash(path):
@@ -97,7 +97,7 @@ def open_database(path, boundary):
         "grid_crs": TARGET_CRS,
         "hex_side_m": str(HEX_RADIUS_M),
         "timezone": LOCAL_TIMEZONE,
-        "sensor_policy": "NPP-375 before 2020; NOAA-20 from 2020; 10:00-22:00",
+        "sensor_policy": "NPP-375 before 2021; NOAA-20 from 2021; 10:00-22:00",
     }
     existing = dict(db.execute("SELECT key, value FROM metadata"))
     legacy = dict(expected)
@@ -239,10 +239,10 @@ def query_counts(db, start, end, sources):
         raise ValueError(f"Cobertura UTC incompleta para o período local {start} a {end}.")
     periods = [(end.year, start, end)]
     missing = []
-    for offset in range(1, BASELINE_YEARS + 1):
+    for offset in range(1, end.year - REFERENCE_FIRST_YEAR + 1):
         baseline_start, baseline_end = shifted_period(start, end, offset)
         label = end.year - offset
-        if coverage_contains(sources, baseline_start, baseline_end):
+        if baseline_start.year >= REFERENCE_FIRST_YEAR and coverage_contains(sources, baseline_start, baseline_end):
             periods.append((label, baseline_start, baseline_end))
         else:
             missing.append(label)
