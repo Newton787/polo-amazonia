@@ -50,7 +50,7 @@
   <section id="thermal-trend-section" hidden><button id="thermal-trend-back">Voltar</button><p id="thermal-trend-status"></p><div id="thermal-trend-content" hidden><div class="trend-visual" style="width: 320px"><canvas id="thermal-trend-chart"></canvas><div class="thermal-trend-dates"><span id="thermal-trend-start-date"></span><span id="thermal-trend-end-date"></span></div></div><p id="thermal-chart-error" hidden></p><div id="thermal-trend-values"></div></div></section>
   <p id="thermal-status"></p><span id="thermal-total"></span><span id="thermal-grouped"></span><span id="thermal-updated"></span>
   <script type="module">
-    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=72";
+    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=73";
     import { fireAgeBand, fireDisplayAgeBand, FIRE_AGE_BANDS, FIRE_DISPLAY_AGE_BANDS } from "../assets/js/fire-age.js?v=4";
     import { calcularVariacao24h, calcularVariacaoJanela, calcularSerieMediaMovel } from "../assets/js/fire-trend.js?v=14";
     import { initThermalAnomaly, thermalInactiveOpacity, thermalSeries } from "../assets/js/thermal-anomaly.js?v=33";
@@ -530,8 +530,41 @@
         monthChart.data.datasets[0].data.slice(0, 8).every((value) => value === 2) &&
         monthChart.data.datasets[0].data.slice(8).every((value) => value === null) &&
         monthChart.data.datasets[1].data.every((value) => value === 1) &&
-        document.querySelector(".monthly-card-details").textContent.includes("Último dia parcial"),
+        document.querySelector(".monthly-card-details").textContent.includes("Último dia parcial") &&
+        monthChart.getDatasetMeta(0).data[7].options.radius === 4 &&
+        monthChart.getDatasetMeta(0).dataset.segments.some((segment) =>
+          segment.end === 7 && segment.style?.borderDash?.join(",") === "5,4"),
       "A média deve cobrir o mês completo e os focos apenas os dias já registrados.");
+      annualDaily.days[6].reference = emptyStats();
+      annualDaily.days[7].reference = emptyStats();
+      refreshSatellite();
+      const waitingChart = Chart.getChart(document.querySelector(".monthly-card-details canvas"));
+      const waitingRows = document.querySelectorAll(".monthly-card-details tbody tr");
+      assert(waitingChart.data.datasets[0].data[6] === 0 &&
+        waitingChart.data.datasets[0].data[7] === null &&
+        waitingChart.data.datasets[1].data.every((value) => value === 1) &&
+        waitingRows[6].cells[1].textContent === "0" && waitingRows[7].cells[1].textContent === "—" &&
+        document.querySelector(".monthly-card-details").textContent.includes("Aguardando o primeiro registro NOAA-20"),
+      "Sem registro no último dia, deve preservar zeros anteriores e omitir o dia parcial no gráfico e na tabela.");
+      annualDaily.days[6].reference = annualSatellites["NOAA-20"];
+      annualDaily.days[7].reference = annualSatellites["NOAA-20"];
+      refreshSatellite();
+      categorySearch("Estados");
+      check("Amazonas (AM)");
+      clickText(menu, "Aplicar seleção");
+      const filteredMonthChart = Chart.getChart(document.querySelector(".monthly-card-details canvas"));
+      assert(filteredMonthChart.data.datasets[0].data[7] === 0 &&
+        document.querySelectorAll(".monthly-card-details tbody tr")[7].cells[1].textContent === "0" &&
+        document.querySelector(".monthly-card-details").textContent.includes("Último dia parcial"),
+      "Um foco em outro território deve liberar o zero parcial do recorte selecionado.");
+      clickText(path, "Amazônia Legal");
+      clickText(menu, "Toda a Amazônia Legal");
+      document.querySelectorAll("#monthly-list .monthly-card-button")[1].click();
+      const futureMonthChart = Chart.getChart(document.querySelector(".monthly-card-details canvas"));
+      assert(futureMonthChart.data.datasets[0].data.every((value) => value === null) &&
+        futureMonthChart.data.datasets[1].data.every((value) => value === 1),
+      "Meses futuros devem manter os focos indisponíveis e a média histórica completa.");
+      document.querySelector("#monthly-list .monthly-card-button").click();
       document.querySelector(".monthly-card-close").click();
       assert(document.querySelector("#monthly-list .monthly-card-button").getAttribute("aria-expanded") === "false" &&
         document.activeElement === document.querySelector("#monthly-list .monthly-card-button"),

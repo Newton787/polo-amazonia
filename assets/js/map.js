@@ -1,6 +1,6 @@
 import { DISTRIBUTION_LEGEND, hexAt, hexCenter, hexVertices } from "./grid.js?v=6";
 import { prioritizeHexClicks } from "./anomaly-interaction.js";
-import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=72";
+import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=73";
 import { initThermalAnomaly } from "./thermal-anomaly.js?v=33";
 import { initTimeZone } from "./time-zone.js";
 import { initLayersManager } from "./layers-manager.js?v=59";

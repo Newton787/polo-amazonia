@@ -505,7 +505,10 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   usa apenas NOAA-20, entre 10h e 22h de Manaus, independentemente do filtro
   operacional; detalhes metodológicos têm acesso por mouse, toque e teclado.
   Cada mês abre um gráfico com a média histórica em todos os dias do mês e
-  focos do ano corrente somente até a atualização, com último dia parcial.
+  focos do ano corrente somente até a atualização. O dia da última atualização
+  só aparece após o primeiro foco NOAA-20 na Amazônia Legal; um zero no recorte
+  continua válido quando há registro em outro território. O trecho final
+  tracejado indica dados parciais, não confirmação de passagem ou cobertura.
   Ambas as séries respeitam o recorte territorial; lacunas não são zeros e os
   valores diários e anos de referência estão disponíveis em tabela.
   A evolução de focos e suas médias móveis também usam somente NOAA-20,

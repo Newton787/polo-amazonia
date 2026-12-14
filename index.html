@@ -17,7 +17,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"
     integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
   <script defer src="./assets/js/welcome.js?v=1"></script>
-  <script type="module" src="./assets/js/map.js?v=196"></script>
+  <script type="module" src="./assets/js/map.js?v=197"></script>
 </head>
 <body>
   <header class="topbar">
@@ -467,7 +467,7 @@
               <p>Série única de referência: NPP-375 de 2012 a 2020 e NOAA-20 desde 2021, das 10h às 22h de Manaus. Apenas anos com registros diários no mês são incluídos; isso não garante cobertura completa. Consulte os anos usados ao passar o mouse ou por leitor de tela.</p>
               <p>O ano corrente usa apenas NOAA-20 na mesma faixa horária, independentemente do satélite selecionado no mapa. O mês parcial é comparado a meses completos. Os dois satélites de referência não são equivalentes.</p>
               <p>Em janeiro, a comparação com o mês anterior usa dezembro do ano anterior, quando disponível, no mesmo recorte territorial.</p>
-              <p>Em cada cartão, a média histórica diária cobre todo o mês; os focos do ano corrente aparecem até a última atualização, com o último dia parcial. As séries usam a mesma faixa horária e o mesmo recorte territorial.</p>
+              <p>Em cada cartão, a média histórica diária cobre todo o mês. O dia da última atualização aparece após o primeiro foco NOAA-20 na Amazônia Legal, mesmo que o recorte selecionado tenha zero focos; até então, a linha termina no dia anterior. O trecho tracejado indica dia parcial e provisório. Um foco não confirma a passagem ou cobertura completa do satélite. As séries usam a mesma faixa horária e o mesmo recorte territorial.</p>
               <p>“Novo” indica focos após uma base zero; zero contra zero é 0%. As cores indicam queda, estabilidade entre −15% e +15% ou aumento.</p>
             </details>
           </section>
@@ -621,7 +621,7 @@
       <strong>Informação para apoiar a análise</strong>
       <p>Os dados são provisórios e podem ter atrasos, lacunas ou revisões. Nuvens e outras limitações afetam as observações; ausência de detecção não comprova ausência de fogo. Consulte também os órgãos competentes.</p>
     </div>
-    <p class="welcome-credit">Desenvolvido por <strong>Newton C. Monteiro</strong> · Engenheiro Florestal &amp; Geotecnologias</p>
+    <p class="welcome-credit">Desenvolvido por <strong>Newton C. Monteiro</strong> · Engenheiro Floresta</p>
     <div class="welcome-actions">
       <label><input id="welcome-skip" type="checkbox"> Não mostrar novamente</label>
       <p id="welcome-status" class="welcome-status" role="status" hidden></p>

@@ -1114,23 +1114,29 @@ export function initOperationalFires(map, L) {
         errors.push("Focos diários indisponíveis: os dados foram atualizados. Recarregue a página.");
       }
       const localEnd = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/Manaus", year: "numeric", month: "numeric",
+        timeZone: "America/Manaus", year: "numeric", month: "numeric", day: "numeric",
       }).formatToParts(new Date(annualData.end_utc_inclusive)).map((part) => [part.type, part.value]));
       const partial = Number(localEnd.year) === annualData.year && Number(localEnd.month) === index + 1;
-      note.textContent = `${errors.join(" ")}${partial && annualDailyData ? " Último dia parcial; dados provisórios." : ""}`.trim();
-      note.classList.toggle("error", Boolean(historicalDailyError || annualDailyError));
-      panel.append(headingBar, note);
       const length = new Date(Date.UTC(annualData.year, index + 1, 0)).getUTCDate();
       const historicDays = historicalDailyData?.months[index].days;
       const currentValid = annualDailyData && annualDailyData.end_utc_inclusive === annualData.end_utc_inclusive;
       const current = new Map(currentValid ? annualDailyData.days.map((item) => [item.date, item.reference]) : []);
+      const partialDate = partial
+        ? `${annualData.year}-${String(index + 1).padStart(2, "0")}-${String(localEnd.day).padStart(2, "0")}`
+        : null;
+      const waiting = currentValid && partialDate && current.get(partialDate)?.total === 0;
+      note.textContent = `${errors.join(" ")}${currentValid && partial ? waiting
+        ? " Aguardando o primeiro registro NOAA-20 do dia na Amazônia Legal."
+        : " Último dia parcial; trecho tracejado e dados provisórios." : ""}`.trim();
+      note.classList.toggle("error", Boolean(historicalDailyError || annualDailyError));
+      panel.append(headingBar, note);
       const days = Array.from({ length }, (_, offset) => {
         const day = offset + 1;
         const date = `${annualData.year}-${String(index + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
         const historic = historicDays?.[offset];
         return {
           day,
-          value: current.has(date) ? countSelection(current.get(date)) : null,
+          value: current.has(date) && !(waiting && date === partialDate) ? countSelection(current.get(date)) : null,
           mean: historic?.years.length ? countSelection(historic.sum) / historic.years.length : null,
           years: historic?.years || [],
         };
@@ -1178,7 +1184,10 @@ export function initOperationalFires(map, L) {
           labels: days.map((day) => String(day.day).padStart(2, "0")),
           datasets: [
             { label: "Focos diários", data: days.map((day) => day.value), borderColor: "#ef4444",
-              backgroundColor: "rgba(239,68,68,.16)", fill: true, tension: .2, pointRadius: 2, spanGaps: false },
+              backgroundColor: "rgba(239,68,68,.16)", fill: true, tension: .2, spanGaps: false,
+              segment: { borderDash: (context) => partial && !waiting && context.p1DataIndex === Number(localEnd.day) - 1 ? [5, 4] : undefined },
+              pointRadius: (context) => partial && !waiting && context.dataIndex === Number(localEnd.day) - 1 ? 4 : 2,
+              pointBackgroundColor: (context) => partial && !waiting && context.dataIndex === Number(localEnd.day) - 1 ? "#111827" : "#ef4444" },
             { label: "Média histórica diária", data: days.map((day) => day.mean), borderColor: "#f59e0b",
               fill: false, tension: .2, pointRadius: 0, spanGaps: false },
           ],
