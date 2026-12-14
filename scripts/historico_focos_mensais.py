@@ -19,9 +19,11 @@ import pandas as pd
 import shapely
 
 if __package__:
+    from .atualiza_fishnet_temporal import ANNUAL_URL, download_source
     from .etl_fishnet_anomalia import LOCAL_TIMEZONE, REFERENCE_FIRST_YEAR, discover_csv_inputs, reference_mask, reference_sensor, required_utc_dates, resolve_csv_columns
     from .etl_focos_operacionais import AREAS, STATE_CROSS_AREAS, DAILY_URL, MONTHLY_URL, load_areas
 else:
+    from atualiza_fishnet_temporal import ANNUAL_URL, download_source
     from etl_fishnet_anomalia import LOCAL_TIMEZONE, REFERENCE_FIRST_YEAR, discover_csv_inputs, reference_mask, reference_sensor, required_utc_dates, resolve_csv_columns
     from etl_focos_operacionais import AREAS, STATE_CROSS_AREAS, DAILY_URL, MONTHLY_URL, load_areas
 
@@ -149,16 +151,30 @@ def main():
             parser.error("--years não pode ser usado com --download-year.")
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
+            monthly_paths = []
             for month in range(1, 13):
                 last = calendar.monthrange(args.download_year, month)[1]
                 url = MONTHLY_URL + f"focos_mensal_br_{args.download_year}{month:02d}.csv"
                 path = directory / f"bdqueimadas_{args.download_year}-{month:02d}-01_{args.download_year}-{month:02d}-{last:02d}.csv"
                 logging.info("Baixando %s", url)
-                with urlopen(url, timeout=90) as response, path.open("wb") as file:
+                try:
+                    response = urlopen(url, timeout=90)
+                except HTTPError as error:
+                    if error.code != 404:
+                        raise
+                    error.close()
+                    annual = directory / f"bdqueimadas_{args.download_year}-01-01_{args.download_year}-12-31.csv"
+                    logging.warning("Arquivo mensal indisponível; tentando o anual de %s.", args.download_year)
+                    download_source(ANNUAL_URL + f"focos_br_todos-sats_{args.download_year}.zip", annual, zipped=True)
+                    for monthly in monthly_paths:
+                        monthly.unlink()
+                    break
+                with response, path.open("wb") as file:
                     content_type = response.headers.get_content_type()
                     if content_type not in ("text/csv", "text/plain", "application/octet-stream"):
                         raise ValueError(f"Conteúdo inesperado em {url}: {content_type}.")
                     shutil.copyfileobj(response, file)
+                monthly_paths.append(path)
             next_year = args.download_year + 1
             url = DAILY_URL + f"focos_diario_br_{next_year}0101.csv"
             path = directory / f"focos_diario_br_{next_year}0101.csv"
@@ -172,12 +188,22 @@ def main():
                 url = MONTHLY_URL + f"focos_mensal_br_{next_year}01.csv"
                 path = directory / f"bdqueimadas_{next_year}-01-01_{next_year}-01-31.csv"
                 logging.warning("Arquivo diário indisponível; tentando o mensal: %s", url)
-                response = urlopen(url, timeout=90)
-            with response, path.open("wb") as file:
-                content_type = response.headers.get_content_type()
-                if content_type not in ("text/csv", "text/plain", "application/octet-stream"):
-                    raise ValueError(f"Conteúdo inesperado em {url}: {content_type}.")
-                shutil.copyfileobj(response, file)
+                try:
+                    response = urlopen(url, timeout=90)
+                except HTTPError as monthly_error:
+                    if monthly_error.code != 404:
+                        raise
+                    monthly_error.close()
+                    path = directory / f"bdqueimadas_{next_year}-01-01_{next_year}-12-31.csv"
+                    logging.warning("Arquivo mensal indisponível; tentando o anual de %s.", next_year)
+                    download_source(ANNUAL_URL + f"focos_br_todos-sats_{next_year}.zip", path, zipped=True)
+                    response = None
+            if response is not None:
+                with response, path.open("wb") as file:
+                    content_type = response.headers.get_content_type()
+                    if content_type not in ("text/csv", "text/plain", "application/octet-stream"):
+                        raise ValueError(f"Conteúdo inesperado em {url}: {content_type}.")
+                    shutil.copyfileobj(response, file)
             export(directory, args.territory, args.output_dir, [args.download_year])
     else:
         if not args.years:

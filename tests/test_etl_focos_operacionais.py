@@ -379,6 +379,39 @@ outside,5,-54,NOAA-21,2026-12-07 06:00:00,
                 historical_main()
             self.assertTrue(fetch.call_args_list[-1].args[0].endswith("focos_mensal_br_202001.csv"))
 
+    def test_historical_download_falls_back_to_annual_files(self):
+        class Response(io.BytesIO):
+            headers = type("Headers", (), {"get_content_type": lambda self: "text/csv"})()
+
+            def __init__(self):
+                super().__init__(b"DataHora,Satelite,Latitude,Longitude\n")
+
+        def fake_fetch(url, **kwargs):
+            if url.endswith(("focos_mensal_br_201902.csv", "focos_diario_br_20200101.csv",
+                             "focos_mensal_br_202001.csv")):
+                raise HTTPError(url, 404, "Not Found", None, None)
+            return Response()
+
+        def fake_annual(url, path, zipped=False):
+            self.assertTrue(zipped)
+            path.write_bytes(b"DataHora,Satelite,Latitude,Longitude\n")
+
+        with tempfile.TemporaryDirectory() as temp:
+            def verify_export(directory, territory, output, years):
+                self.assertEqual(years, [2019])
+                self.assertEqual({path.name for path in directory.glob("*.csv")}, {
+                    "bdqueimadas_2019-01-01_2019-12-31.csv",
+                    "bdqueimadas_2020-01-01_2020-12-31.csv",
+                })
+
+            with patch("sys.argv", ["historico", "--territory", "territory.gpkg",
+                                    "--download-year", "2019", "--output-dir", temp]), \
+                 patch("scripts.historico_focos_mensais.urlopen", side_effect=fake_fetch), \
+                 patch("scripts.historico_focos_mensais.download_source", side_effect=fake_annual) as download, \
+                 patch("scripts.historico_focos_mensais.export", side_effect=verify_export):
+                historical_main()
+            self.assertEqual(download.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
