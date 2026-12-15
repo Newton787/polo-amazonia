@@ -408,7 +408,6 @@ export function initCamsAirQuality(map, L) {
       closeButton: true,
       className: `cams-popup-wrapper${product === "pm25" ? " cams-pm25-popup-wrapper" : ""}`,
       maxWidth: 350,
-      keepInView: product === "pm25",
       autoPanPadding: [12, 12],
     })
       .setLatLng(event.latlng)

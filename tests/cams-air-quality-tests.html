@@ -76,11 +76,14 @@
       const L = {
         layerGroup: () => ({ addTo() {} }),
         rectangle: (_, options) => { rectangles.push(options); return { addTo() {} }; },
-        popup: () => ({ setLatLng() { return this; }, setContent(content) {
+        popup: (options) => {
+          assert(!options.keepInView, "O cartão não deve repor o mapa recursivamente.");
+          return { setLatLng() { return this; }, setContent(content) {
           popupElement = typeof content === "string" ? null : content;
           popupContent = popupElement ? popupElement.outerHTML : content;
           return this;
-        }, openOn() { return this; }, update() {} }),
+        }, openOn() { return this; }, update() {} };
+        },
       };
       const air = initCamsAirQuality(map, L);
       for (let i = 0; i < 100 && !get("air-status").textContent.includes("Último dia"); i++) {
