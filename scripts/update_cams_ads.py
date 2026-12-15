@@ -4,6 +4,7 @@ import argparse
 import datetime as dt
 import os
 import shutil
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -11,6 +12,7 @@ from pathlib import Path
 import cdsapi
 from netCDF4 import Dataset
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.cams_request import CAMS_AREA, VARIABLE_OUTPUT_NAMES, VARIABLE_REQUEST_NAMES, validate_area
 
 

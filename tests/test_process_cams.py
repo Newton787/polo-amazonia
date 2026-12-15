@@ -1,6 +1,9 @@
 import datetime as dt
 import gzip
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -136,6 +139,15 @@ def test_download_dates_include_current_utc_cycle():
     assert utc_cycle_dates(3, now) == ("2026-12-13", "2026-12-15")
     with pytest.raises(ValueError, match="pelo menos um ciclo"):
         utc_cycle_dates(0, now)
+
+
+def test_download_script_runs_outside_repository(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "scripts" / "update_cams_ads.py"
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    result = subprocess.run([sys.executable, str(script), "--help"], cwd=tmp_path,
+                            env=env, text=True, capture_output=True, check=True)
+    assert "--days" in result.stdout
 
 
 def test_threshold_and_missing_calendar_days(tmp_path):
