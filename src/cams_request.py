@@ -10,7 +10,7 @@ CAMS_AREA = [CANVAS_BOUNDS[2], CANVAS_BOUNDS[1],
              CANVAS_BOUNDS[0], CANVAS_BOUNDS[3]]
 
 VARIABLE_REQUEST_NAMES = (
-    "pm2p5",
+    "particulate_matter_2.5um",
     "organic_matter_aerosol_optical_depth_550nm",
     "black_carbon_aerosol_optical_depth_550nm",
 )

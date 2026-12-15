@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -161,6 +162,7 @@ def test_download_strips_whitespace_from_credentials(tmp_path, monkeypatch):
 
         def retrieve(self, dataset, request, archive):
             calls["dataset"] = dataset
+            calls["request"] = request
 
     monkeypatch.setenv("CDSAPI_URL", " https://example.invalid/api \n")
     monkeypatch.setenv("CDSAPI_KEY", " test-key\n")
@@ -169,6 +171,25 @@ def test_download_strips_whitespace_from_credentials(tmp_path, monkeypatch):
                              update_cams_ads.CAMS_AREA)
     assert calls["client"] == {"url": "https://example.invalid/api", "key": "test-key"}
     assert calls["dataset"] == "cams-global-atmospheric-composition-forecasts"
+    assert calls["request"]["type"] == "forecast"
+    assert "particulate_matter_2.5um" in calls["request"]["variable"]
+
+
+def test_extract_accepts_combined_netcdf_variables(tmp_path):
+    from scripts.update_cams_ads import extract_and_split
+
+    nc = tmp_path / "combined.nc"
+    with Dataset(nc, "w") as ds:
+        for name in ("pm2p5", "omaod550", "bcaod550"):
+            ds.createVariable(name, "f4")
+    output = tmp_path / "output"
+    output.mkdir()
+    archive = output / "request.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.write(nc, arcname=nc.name)
+    assert extract_and_split(archive, output) == {"pm2p5", "omaod550", "bcaod550"}
+    for name in ("pm2p5", "omaod550", "bcaod550"):
+        assert (output / name / nc.name).exists()
 
 
 def test_threshold_and_missing_calendar_days(tmp_path):

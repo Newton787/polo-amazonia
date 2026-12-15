@@ -34,6 +34,7 @@ def download(output_dir, start, end, area, days=2):
     client = cdsapi.Client(url=url, key=key) if url and key else cdsapi.Client()
     archive = output_dir / "cams-request.zip"
     request = {
+        "type": "forecast",
         "variable": list(VARIABLE_REQUEST_NAMES),
         "date": [f"{start}/{end}"],
         "time": "00:00",
@@ -45,16 +46,13 @@ def download(output_dir, start, end, area, days=2):
     return archive
 
 
-def classify_variable(path):
+def classify_variables(path):
     with Dataset(path) as ds:
         names = set(ds.variables)
-        if "pm2p5" in names:
-            return "pm2p5"
-        if any("organic_matter" in name for name in names):
-            return "omaod550"
-        if any("black_carbon" in name for name in names):
-            return "bcaod550"
-    raise ValueError(f"Arquivo NetCDF não contém uma variável CAMS reconhecida: {path.name}")
+    found = {name for name in VARIABLE_OUTPUT_NAMES if name in names}
+    if not found:
+        raise ValueError(f"Arquivo NetCDF não contém uma variável CAMS reconhecida: {path.name}")
+    return found
 
 
 def extract_and_split(archive, output_dir):
@@ -68,14 +66,15 @@ def extract_and_split(archive, output_dir):
     with zipfile.ZipFile(archive) as bundle:
         bundle.extractall(temp)
     for nc_path in sorted(temp.rglob("*.nc")):
-        variable = classify_variable(nc_path)
-        target_dir = output_dir / variable
-        target_dir.mkdir(parents=True, exist_ok=True)
-        target = target_dir / nc_path.name
-        if target.exists():
-            target.unlink()
-        shutil.move(str(nc_path), str(target))
-        found.add(variable)
+        variables = classify_variables(nc_path)
+        for variable in variables:
+            target_dir = output_dir / variable
+            target_dir.mkdir(parents=True, exist_ok=True)
+            target = target_dir / nc_path.name
+            if target.exists():
+                raise ValueError(f"Nome NetCDF CAMS duplicado: {target.name}.")
+            shutil.copy2(str(nc_path), str(target))
+        found.update(variables)
     shutil.rmtree(temp)
     if found != expected:
         missing = sorted(expected - found)
