@@ -29,8 +29,8 @@ def download(output_dir, start, end, area, days=2):
     if output_dir.exists():
         shutil.rmtree(output_dir)
     output_dir.mkdir(parents=True)
-    url = os.environ.get("CDSAPI_URL")
-    key = os.environ.get("CDSAPI_KEY")
+    url = os.environ.get("CDSAPI_URL", "").strip()
+    key = os.environ.get("CDSAPI_KEY", "").strip()
     client = cdsapi.Client(url=url, key=key) if url and key else cdsapi.Client()
     archive = output_dir / "cams-request.zip"
     request = {

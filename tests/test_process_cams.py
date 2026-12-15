@@ -150,6 +150,27 @@ def test_download_script_runs_outside_repository(tmp_path):
     assert "--days" in result.stdout
 
 
+def test_download_strips_whitespace_from_credentials(tmp_path, monkeypatch):
+    from scripts import update_cams_ads
+
+    calls = {}
+
+    class Client:
+        def __init__(self, **kwargs):
+            calls["client"] = kwargs
+
+        def retrieve(self, dataset, request, archive):
+            calls["dataset"] = dataset
+
+    monkeypatch.setenv("CDSAPI_URL", " https://example.invalid/api \n")
+    monkeypatch.setenv("CDSAPI_KEY", " test-key\n")
+    monkeypatch.setattr(update_cams_ads.cdsapi, "Client", Client)
+    update_cams_ads.download(tmp_path / "input", "2026-01-01", "2026-01-03",
+                             update_cams_ads.CAMS_AREA)
+    assert calls["client"] == {"url": "https://example.invalid/api", "key": "test-key"}
+    assert calls["dataset"] == "cams-global-atmospheric-composition-forecasts"
+
+
 def test_threshold_and_missing_calendar_days(tmp_path):
     first, later, output = tmp_path / "first", tmp_path / "later", tmp_path / "output"
     create_inputs(first, dt.datetime(2026, 1, 1), 4, [0.15] * 4, precision="f8")
