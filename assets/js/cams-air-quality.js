@@ -1,0 +1,590 @@
+const $ = (id) => document.getElementById(id);
+
+const PM25_CATEGORIES = [
+  { key: "bom", label: "Bom", max: 25, range: "0–<25", color: "#4ade80" },
+  { key: "moderado", label: "Moderado", max: 50, range: "25–<50", color: "#facc15" },
+  { key: "ruim", label: "Ruim", max: 75, range: "50–<75", color: "#fb923c" },
+  { key: "muito-ruim", label: "Muito ruim", max: 125, range: "75–<125", color: "#f87171" },
+  { key: "pessimo", label: "Péssimo", max: Infinity, range: "≥125", color: "#d8b4fe" },
+];
+
+function pm25Category(value) {
+  if (!Number.isFinite(value) || value < 0) return null;
+  return PM25_CATEGORIES.find((category) => value < category.max);
+}
+
+export function classifyPm25(value) {
+  return pm25Category(value)?.label || "Indisponível";
+}
+
+function smokeColor(value) {
+  if (!Number.isFinite(value)) return [0, 0, 0, 0];
+  if (value <= 0) return [148, 163, 184, 55];
+  if (value < 25) return [253, 230, 138, 150];
+  if (value < 50) return [251, 146, 60, 190];
+  if (value < 75) return [220, 38, 38, 220];
+  return [126, 34, 206, 235];
+}
+
+function manausParts(date) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Manaus", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(date);
+  return Object.fromEntries(parts.map((part) => [part.type, part.value]));
+}
+
+function manausDate(date) {
+  const parts = manausParts(date);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function camsGridBounds(latitudes, longitudes) {
+  if (!Array.isArray(latitudes) || latitudes.length < 2 ||
+      !Array.isArray(longitudes) || longitudes.length < 2) {
+    throw new Error("Grade CAMS precisa de pelo menos dois pontos em latitude e longitude.");
+  }
+  const latitudeStep = latitudes[0] - latitudes[1];
+  const longitudeStep = longitudes[1] - longitudes[0];
+  if (!Number.isFinite(latitudeStep) || !Number.isFinite(longitudeStep) ||
+      latitudeStep <= 0 || longitudeStep <= 0) {
+    throw new Error("Espaçamento inválido na grade CAMS.");
+  }
+  return [
+    [latitudes[latitudes.length - 1] - latitudeStep / 2, longitudes[0] - longitudeStep / 2],
+    [latitudes[0] + latitudeStep / 2, longitudes[longitudes.length - 1] + longitudeStep / 2],
+  ];
+}
+
+export function initCamsAirQuality(map, L) {
+  const pane = map.createPane("camsAirPane");
+  pane.style.zIndex = "465";
+  pane.style.pointerEvents = "none";
+  let index = null;
+  let pm25 = null;
+  let smoke = null;
+  let instant = null;
+  let instantError = "Previsão instantânea ainda não publicada.";
+  let overlay = null;
+  let visible = false;
+  let product = "pm25";
+  let windowDays = 45;
+  let cellRects = [];
+  let statePolygons = [];
+  let municipalityPolygons = [];
+  let stateFeatures = [];
+  let municipalityFeatures = [];
+  let hourlyPromise = null;
+  let selectionId = 0;
+
+  function ringContainsPoint(ring, longitude, latitude) {
+    let inside = false;
+    for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index++) {
+      const current = ring[index];
+      const before = ring[previous];
+      const crosses = (current[1] > latitude) !== (before[1] > latitude);
+      if (crosses) {
+        const x = (before[0] - current[0]) * (latitude - current[1]) /
+          (before[1] - current[1]) + current[0];
+        if (x > longitude) inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  function polygonContainsPoint(polygon, longitude, latitude) {
+    if (!Array.isArray(polygon) || !Array.isArray(polygon[0])) return false;
+    if (!ringContainsPoint(polygon[0], longitude, latitude)) return false;
+    for (let index = 1; index < polygon.length; index += 1) {
+      if (ringContainsPoint(polygon[index], longitude, latitude)) return false;
+    }
+    return true;
+  }
+
+  function geometryContainsPoint(geometry, longitude, latitude) {
+    if (!geometry) return false;
+    if (geometry.type === "Polygon") {
+      return polygonContainsPoint(geometry.coordinates, longitude, latitude);
+    }
+    if (geometry.type === "MultiPolygon") {
+      return geometry.coordinates.some((polygon) => polygonContainsPoint(polygon, longitude, latitude));
+    }
+    return false;
+  }
+
+  function centerInsideAmazonStates(longitude, latitude) {
+    return statePolygons.some((geometry) => geometryContainsPoint(geometry, longitude, latitude));
+  }
+
+  function nearestGridIndex(values, latitude, longitude) {
+    if (!index || !Array.isArray(values)) return null;
+    const latitudes = index.grid.latitudes;
+    const longitudes = index.grid.longitudes;
+    let row = 0;
+    let col = 0;
+    let rowDistance = Infinity;
+    let colDistance = Infinity;
+    for (let indexRow = 0; indexRow < latitudes.length; indexRow += 1) {
+      const distance = Math.abs(latitudes[indexRow] - latitude);
+      if (distance < rowDistance) { rowDistance = distance; row = indexRow; }
+    }
+    for (let indexCol = 0; indexCol < longitudes.length; indexCol += 1) {
+      const distance = Math.abs(longitudes[indexCol] - longitude);
+      if (distance < colDistance) { colDistance = distance; col = indexCol; }
+    }
+    return { row, col, index: row * longitudes.length + col };
+  }
+
+  function findFeatureAt(featureCollection, longitude, latitude) {
+    if (!Array.isArray(featureCollection)) return null;
+    for (const feature of featureCollection) {
+      if (geometryContainsPoint(feature.geometry, longitude, latitude)) return feature;
+    }
+    return null;
+  }
+
+  function stateName(feature) {
+    const names = {
+      AC: "Acre", AM: "Amazonas", AP: "Amapá", MA: "Maranhão", MT: "Mato Grosso",
+      PA: "Pará", RO: "Rondônia", RR: "Roraima", TO: "Tocantins",
+    };
+    const abbreviation = feature?.properties?.abbrev_state;
+    return names[abbreviation] || feature?.properties?.name_state || "Estado não identificado";
+  }
+
+  function escapeHtml(value) {
+    return String(value)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+  }
+
+  function dailyHistory(cell) {
+    const days = pm25.days;
+    const latest = days[days.length - 1];
+    const byDate = new Map(days.map((day) => [day.date, day.values?.[cell.index]]));
+    const dates = Array.from({ length: 15 }, (_, offset) => {
+      const date = new Date(`${latest.date}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() - 14 + offset);
+      return date.toISOString().slice(0, 10);
+    });
+    const validValue = (value) => Number.isFinite(value) && value >= 0;
+    const format = (value) => value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const sevenDays = dates.slice(-7).map((date) => ({ date, value: byDate.get(date) }));
+    const now = new Date();
+    const today = manausDate(now);
+    const instantTime = instant ? new Date(instant.time_utc) : null;
+    const hasCurrentInstant = instantTime && Number.isFinite(instantTime.getTime()) &&
+      instantTime <= now && manausDate(instantTime) === today;
+    const instantValue = hasCurrentInstant ? instant.values[cell.index] : null;
+    const timeParts = instantTime && Number.isFinite(instantTime.getTime()) ? manausParts(instantTime) : null;
+    const instantNote = hasCurrentInstant && validValue(instantValue)
+      ? `Hoje: estimativa instantânea às ${timeParts.hour}:${timeParts.minute} (Manaus); não é média diária. Cor apenas indicativa, não é avaliação diária.`
+      : `Hoje: estimativa instantânea indisponível.${instantError ? ` ${instantError}` :
+        timeParts && !hasCurrentInstant ? ` Última previsão: ${timeParts.day}/${timeParts.month}/${timeParts.year} ${timeParts.hour}:${timeParts.minute} (Manaus).` : ""}`;
+    const chartDays = [...sevenDays, { date: today, value: instantValue, instant: true }];
+    const max = Math.max(1, ...chartDays.map((day) => validValue(day.value) ? day.value : 0));
+    const bars = chartDays.map((day) => {
+      const available = validValue(day.value);
+      const text = available ? `${format(day.value)} µg/m³` : "indisponível";
+      const height = available ? Math.max(2, day.value / max * 100) : 0;
+      const barCategory = pm25Category(day.value);
+      return `<div class="cams-popup-bar-item" data-category="${barCategory?.key || "indisponivel"}" style="--cams-category:${barCategory?.color || "var(--text-secondary)"}" title="${day.instant ? escapeHtml(instantNote) : day.date}: ${text}"><span>${available ? format(day.value) : "—"}</span><div class="cams-popup-bar-track"><div class="cams-popup-bar${day.instant ? " cams-popup-bar-instant" : ""}" style="height:${height}%"></div></div><small>${day.instant ? "Hoje" : `${day.date.slice(8, 10)}/${day.date.slice(5, 7)}`}</small></div>`;
+    }).join("");
+    const historyDescription = sevenDays.map((day) =>
+      `${day.date}: ${validValue(day.value) ? `${format(day.value)} µg/m³, ${classifyPm25(day.value)}` : "indisponível"}`).join("; ") +
+      `; ${instantNote} ${validValue(instantValue) ? `${format(instantValue)} µg/m³, ${classifyPm25(instantValue)}` : ""}`;
+    const fifteenValues = dates.map((date) => byDate.get(date)).filter(validValue);
+    const summary = fifteenValues.length === 15
+      ? `Últimos 15 dias: mín. ${format(Math.min(...fifteenValues))} · máx. ${format(Math.max(...fifteenValues))} · média ${format(fifteenValues.reduce((sum, item) => sum + item, 0) / 15)} µg/m³`
+      : `Resumo de 15 dias indisponível (${fifteenValues.length}/15 dias válidos).`;
+    return `<div class="cams-popup-history"><span>Últimos 7 dias e hoje (µg/m³)</span><div class="cams-popup-bars" role="img" aria-label="${escapeHtml(historyDescription)}">${bars}</div><small>${escapeHtml(instantNote)}</small><small>${summary}</small></div>`;
+  }
+
+  function pm25Popup(cell, latitude, longitude, state, municipality) {
+    const days = pm25.days;
+    const latest = days[days.length - 1];
+    const byDate = new Map(days.map((day) => [day.date, day.values?.[cell.index]]));
+    const dates = Array.from({ length: 15 }, (_, offset) => {
+      const date = new Date(`${latest.date}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() - 14 + offset);
+      return date.toISOString().slice(0, 10);
+    });
+    const validValue = (value) => Number.isFinite(value) && value >= 0;
+    const format = (value) => value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const value = byDate.get(latest.date);
+    const previous = byDate.get(dates[13]);
+    const valid = validValue(value);
+    const difference = valid && validValue(previous) ? value - previous : null;
+    const change = difference === null ? "Variação em relação ao dia anterior indisponível"
+      : `${difference > 0 ? "+" : ""}${format(difference)} µg/m³ em relação ao dia anterior`;
+    const window = smoke?.windows?.find((item) => item.days === 5);
+    const frequency = window?.frequency_percent?.[cell.index];
+    const count = Math.round(frequency / 20);
+    const completeSmoke = window?.end === latest.date && window?.start === dates[10] &&
+      window?.available_days?.[cell.index] === 5 && Number.isFinite(frequency) &&
+      count >= 0 && count <= 5 && Math.abs(frequency - count * 20) < 0.1;
+    const smokeText = completeSmoke
+      ? `${count} de 5 dias (${format(frequency)}%)`
+      : "Indisponível para os mesmos 5 dias";
+    const category = valid ? classifyPm25(value) : "Indisponível";
+    const reference = valid ? `${format(value / 15)}× referência OMS de 24h (15 µg/m³)` : "Comparação com referência OMS indisponível";
+    const coordinates = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+    const container = document.createElement("div");
+    const categoryStyle = pm25Category(value);
+    container.innerHTML = `<div class="cams-popup cams-pm25-popup" tabindex="0" role="region" aria-label="Consulta de PM2,5" data-category="${categoryStyle?.key || "indisponivel"}" style="--cams-category:${categoryStyle?.color || "var(--text-secondary)"}">
+      <header class="cams-popup-header"><strong>${escapeHtml(municipality)} · ${escapeHtml(state)}</strong><span>${latest.date} · Média diária (UTC-4)</span></header>
+      <div class="cams-popup-coordinates"><span>Coordenadas do clique</span><div><strong>${latitude.toFixed(4)}°, ${longitude.toFixed(4)}°</strong><button type="button" class="cams-popup-copy" aria-label="Copiar coordenadas do clique" title="Copiar coordenadas do clique">⧉</button></div><span class="cams-popup-copy-status" role="status" aria-live="polite"></span></div>
+      <div class="cams-popup-reading"><span>PM2,5 modelado (superfície)</span><div><b>${valid ? `${format(value)} <small>µg/m³</small>` : "Indisponível"}</b><span class="cams-popup-category">${category}</span></div><small class="cams-popup-comparison">${change}</small><small class="cams-popup-comparison">${reference}</small></div>
+      <div class="cams-popup-hourly"><strong>Últimas 24 horas · PM2,5</strong><span class="cams-hourly-status" role="status">Carregando estimativas horárias…</span><div class="cams-hourly-chart"></div></div>
+      <div class="cams-popup-smoke"><span>Corredor de fumaça modelado<br><small>OM+BC AOD &gt; 0,15 · últimos 5 dias</small></span><b>${smokeText}</b></div>
+      <small>Célula CAMS: ${index.grid.latitudes[cell.row].toFixed(1)}°, ${index.grid.longitudes[cell.col].toFixed(1)}° · IFS-COMPO / CAMS Global</small>
+    </div>`;
+    const copy = container.querySelector(".cams-popup-copy");
+    const status = container.querySelector(".cams-popup-copy-status");
+    copy.addEventListener("click", async () => {
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("Área de transferência indisponível.");
+        await navigator.clipboard.writeText(coordinates);
+        status.textContent = "Coordenadas copiadas.";
+      } catch (error) {
+        console.error("Não foi possível copiar as coordenadas.", error);
+        status.textContent = "Não foi possível copiar. Selecione as coordenadas manualmente.";
+      }
+    });
+    return container.firstElementChild;
+  }
+
+  function showLocationDetail(latitude, longitude, cell, state, municipality) {
+    const days = Array.isArray(pm25?.days) ? pm25.days : [];
+    const latest = days[days.length - 1];
+    const latestValue = latest?.values?.[cell.index];
+    $("air-location-status").textContent = "";
+    $("air-location-detail").hidden = false;
+    $("air-location-name").textContent = `${municipality} · ${state}`;
+    $("air-location-coordinates").textContent =
+      `Clique: ${latitude.toFixed(4)}°, ${longitude.toFixed(4)}° · Centro da célula: ${index.grid.latitudes[cell.row].toFixed(1)}°, ${index.grid.longitudes[cell.col].toFixed(1)}°`;
+    $("air-location-value").textContent = Number.isFinite(latestValue) && latestValue >= 0
+      ? `${latest.date}: ${latestValue.toFixed(1)} µg/m³ · ${classifyPm25(latestValue)}`
+      : `${latest?.date || "Último dia"}: valor indisponível`;
+    $("air-location-history").innerHTML = dailyHistory(cell);
+
+    const table = $("air-location-values");
+    table.replaceChildren();
+    days.forEach((day) => {
+      const value = day.values?.[cell.index];
+      const valid = Number.isFinite(value) && value >= 0;
+      const row = document.createElement("tr");
+      for (const text of [day.date, valid ? value.toFixed(1) : "Indisponível"]) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        row.appendChild(td);
+      }
+      table.appendChild(row);
+    });
+  }
+
+  function loadHourlyPm25() {
+    if (!index.products.hourly_pm25) {
+      return Promise.reject(new Error("Série horária ainda não publicada."));
+    }
+    if (!hourlyPromise) {
+      hourlyPromise = (async () => {
+        const response = await fetch(`./data/cams_analises/${encodeURIComponent(index.products.hourly_pm25)}`, { cache: "no-store" });
+        if (!response.ok) throw new Error(`Série horária indisponível (${response.status}).`);
+        const payload = await response.json();
+        const length = index.grid.latitudes.length * index.grid.longitudes.length;
+        const utcHour = /^\d{4}-\d{2}-\d{2}T\d{2}:00:00Z$/;
+        if (payload.version !== 1 || payload.unit !== "µg/m³" ||
+            !Array.isArray(payload.frames) || payload.frames.length > 24) {
+          throw new Error("Série horária CAMS inválida.");
+        }
+        let previous = -Infinity;
+        for (const frame of payload.frames) {
+          const time = Date.parse(frame.time_utc);
+          const cycle = Date.parse(frame.cycle_utc);
+          if (!utcHour.test(frame.time_utc) || !utcHour.test(frame.cycle_utc) ||
+              !Number.isFinite(time) || !Number.isFinite(cycle) || cycle > time || time <= previous ||
+              !Array.isArray(frame.values) || frame.values.length !== length ||
+              frame.values.some((value) => value !== null && (!Number.isFinite(value) || value < 0))) {
+            throw new Error("Dados horários CAMS inválidos.");
+          }
+          previous = time;
+        }
+        return payload;
+      })().catch((error) => {
+        hourlyPromise = null;
+        throw error;
+      });
+    }
+    return hourlyPromise;
+  }
+
+  async function renderHourlyPopup(container, cell, currentSelection, popup) {
+    const status = container.querySelector(".cams-hourly-status");
+    const chart = container.querySelector(".cams-hourly-chart");
+    try {
+      const hourly = await loadHourlyPm25();
+      if (currentSelection !== selectionId) return;
+      const end = Math.floor(Date.now() / 3600000) * 3600000;
+      const byTime = new Map(hourly.frames.map((frame) => [Date.parse(frame.time_utc), frame.values[cell.index]]));
+      const points = Array.from({ length: 24 }, (_, i) => {
+        const time = end - (23 - i) * 3600000;
+        const value = byTime.get(time);
+        return { time, value: Number.isFinite(value) && value >= 0 ? value : null };
+      });
+      const values = points.filter((point) => point.value !== null).map((point) => point.value);
+      const format = (value) => value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      status.textContent = values.length === 24
+        ? `Média das 24 estimativas: ${format(values.reduce((sum, value) => sum + value, 0) / 24)} µg/m³.`
+        : `Média de 24 horas indisponível (${values.length}/24 estimativas).`;
+      const labels = points.map((point) => {
+        const part = manausParts(new Date(point.time));
+        return `${part.day}/${part.month} ${part.hour}:${part.minute}`;
+      });
+      const maximum = Math.max(25, Math.ceil(Math.max(0, ...values) / 25) * 25);
+      const x = (i) => 30 + i * 270 / 23;
+      const y = (value) => 80 - value / maximum * 65;
+      let path = "";
+      let connected = false;
+      const dots = [];
+      points.forEach((point, i) => {
+        if (point.value === null) { connected = false; return; }
+        path += `${connected ? "L" : "M"}${x(i).toFixed(1)} ${y(point.value).toFixed(1)} `;
+        dots.push(`<circle cx="${x(i).toFixed(1)}" cy="${y(point.value).toFixed(1)}" r="1.8"></circle>`);
+        connected = true;
+      });
+      const rows = points.map((point, i) =>
+        `<tr><td>${labels[i]}</td><td>${point.value === null ? "Indisponível" : format(point.value)}</td></tr>`).join("");
+      chart.innerHTML = `<svg class="cams-hourly-svg" viewBox="0 0 310 105" role="img" aria-label="Estimativas instantâneas de PM2,5 nas últimas 24 horas; valores e lacunas na tabela abaixo">
+        <path class="cams-hourly-grid" d="M30 15H300 M30 47.5H300 M30 80H300"></path>
+        <text x="26" y="18" text-anchor="end">${maximum}</text><text x="26" y="83" text-anchor="end">0</text>
+        <path class="cams-hourly-line" d="${path}"></path><g class="cams-hourly-dots">${dots.join("")}</g>
+        <text x="30" y="99">${labels[0]}</text><text x="300" y="99" text-anchor="end">${labels[23]}</text>
+      </svg><small>Estimativas instantâneas do modelo · horário de Manaus (UTC-4), não medições.</small>
+      <details class="trend-details"><summary>Ver valores horários</summary><table><caption>PM2,5 nas últimas 24 horas (µg/m³)</caption><thead><tr><th>Hora em Manaus</th><th>PM2,5</th></tr></thead><tbody>${rows}</tbody></table></details>`;
+      popup.update();
+    } catch (error) {
+      if (currentSelection !== selectionId) return;
+      console.error("Não foi possível carregar a série horária CAMS.", error);
+      status.textContent = `Série horária indisponível. ${error.message}`;
+      popup.update();
+    }
+  }
+
+  function showLocationPopup(event) {
+    if (!visible || !index) return;
+    const latitude = event.latlng.lat;
+    const longitude = event.latlng.lng;
+    if (latitude < -60 || latitude > 20 || longitude < -95 || longitude > -25) return;
+    let values;
+    let label;
+    if (product === "pm25") {
+      values = pm25?.days?.[pm25.days.length - 1]?.values;
+      label = "PM2,5";
+    } else {
+      values = smoke?.windows?.find((item) => item.days === windowDays)?.frequency_percent;
+      label = `Corredor de fumaça · ${windowDays} dias`;
+    }
+    const cell = nearestGridIndex(values, latitude, longitude);
+    if (!cell || !Array.isArray(values)) return;
+    const stateFeature = findFeatureAt(stateFeatures, longitude, latitude);
+    if (!stateFeature) return;
+    const municipalityFeature = findFeatureAt(municipalityFeatures, longitude, latitude);
+    const municipality = municipalityFeature?.properties?.name_muni || "Município não identificado";
+    const state = stateName(stateFeature);
+    const currentSelection = ++selectionId;
+    if (product === "pm25") showLocationDetail(latitude, longitude, cell, state, municipality);
+    const value = values[cell.index];
+    if (product !== "pm25" && !Number.isFinite(value)) {
+      map.closePopup();
+      return;
+    }
+    const content = product === "pm25"
+      ? pm25Popup(cell, latitude, longitude, state, municipality)
+      : `<div class="cams-popup"><strong>${escapeHtml(state)}</strong><span>${escapeHtml(municipality)}</span><div>${escapeHtml(label)}: <b>${value.toFixed(1)}%</b></div><small>Célula CAMS mais próxima: ${index.grid.latitudes[cell.row].toFixed(1)}°, ${index.grid.longitudes[cell.col].toFixed(1)}°</small></div>`;
+    const popup = L.popup({
+      closeButton: true,
+      className: `cams-popup-wrapper${product === "pm25" ? " cams-pm25-popup-wrapper" : ""}`,
+      maxWidth: 350,
+      keepInView: product === "pm25",
+      autoPanPadding: [12, 12],
+    })
+      .setLatLng(event.latlng)
+      .setContent(content)
+      .openOn(map);
+    if (product === "pm25") renderHourlyPopup(content, cell, currentSelection, popup);
+  }
+
+  map.on("click", showLocationPopup);
+
+  function renderCanvas(values) {
+    if (!index || !values) return;
+    const latitudes = index.grid.latitudes;
+    const longitudes = index.grid.longitudes;
+    if (overlay) map.removeLayer(overlay);
+    overlay = L.layerGroup();
+    cellRects = [];
+    for (let row = 0; row < latitudes.length; row += 1) {
+      for (let col = 0; col < longitudes.length; col += 1) {
+        const value = values[row * longitudes.length + col];
+        const category = product === "pm25" ? pm25Category(value) : null;
+        const color = product === "smoke" ? smokeColor(value) : null;
+        if (product === "pm25" ? !category : color[3] === 0) continue;
+        const latitude = latitudes[row];
+        const longitude = longitudes[col];
+        if (!statePolygons.length || !centerInsideAmazonStates(longitude, latitude)) continue;
+        const rect = L.rectangle([
+          [latitude - 0.2, longitude - 0.2],
+          [latitude + 0.2, longitude + 0.2],
+        ], {
+          pane: "camsAirPane",
+          interactive: false,
+          stroke: false,
+          fill: true,
+          fillColor: category ? category.color : `rgb(${color[0]}, ${color[1]}, ${color[2]})`,
+          fillOpacity: category ? 0.85 : color[3] / 255,
+        });
+        cellRects.push(rect);
+        rect.addTo(overlay);
+      }
+    }
+    if (visible) overlay.addTo(map);
+  }
+
+  function updateLegend() {
+    const legend = $("air-map-legend-content");
+    if (!legend) return;
+    if (product === "pm25") {
+      legend.innerHTML = `<div class="air-pm25-scale" role="list" aria-label="Níveis de PM2,5 em µg/m³">${PM25_CATEGORIES.map((category, index) =>
+        `<span class="air-pm25-band" role="listitem" aria-label="${category.label}: ${category.range.replace("<", "menos de ")} µg/m³" style="background:${category.color}"><span class="air-pm25-band-start" aria-hidden="true">${index ? PM25_CATEGORIES[index - 1].max : 0}</span><span class="air-pm25-band-label" aria-hidden="true">${category.label}</span></span>`).join("")}</div><span class="air-pm25-caption">Concentração média diária de PM2,5 (µg/m³) · estimativa CAMS</span>`;
+    } else {
+      legend.innerHTML = '<span>Frequência de corredor modelado na janela selecionada</span><div class="air-smoke-ramp" aria-hidden="true"></div><span class="air-map-range"><span>0%</span><span>25%</span><span>50%</span><span>100%</span></span>';
+    }
+  }
+
+  function setProduct(next) {
+    if (product !== next) selectionId += 1;
+    product = next === "smoke" ? "smoke" : "pm25";
+    $("air-product-pm25").classList.toggle("active", product === "pm25");
+    $("air-product-pm25").setAttribute("aria-pressed", String(product === "pm25"));
+    $("air-product-smoke").classList.toggle("active", product === "smoke");
+    $("air-product-smoke").setAttribute("aria-pressed", String(product === "smoke"));
+    $("air-window-section").hidden = product !== "smoke";
+    $("air-location-section").hidden = product !== "pm25";
+    updateLegend();
+    if (product === "pm25") {
+      const day = pm25?.days?.[pm25.days.length - 1];
+      renderCanvas(day?.values);
+    } else {
+      const window = smoke?.windows?.find((item) => item.days === windowDays);
+      renderCanvas(window?.frequency_percent);
+    }
+  }
+
+  function setWindow(days) {
+    windowDays = days;
+    for (const button of document.querySelectorAll("[data-air-window]")) {
+      const selected = Number(button.dataset.airWindow) === days;
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    }
+    if (product === "smoke") {
+      const window = smoke?.windows?.find((item) => item.days === days);
+      renderCanvas(window?.frequency_percent);
+    }
+  }
+
+  async function load() {
+    $("air-status").textContent = "Carregando análises CAMS…";
+    try {
+      const [indexResponse, statesResponse, municipalitiesResponse] = await Promise.all([
+        fetch("./data/cams_analises/indice.json", { cache: "no-store" }),
+        fetch("./data/live/limites_estados.geojson", { cache: "no-store" }),
+        fetch("./data/live/limites_municipios.geojson", { cache: "no-store" }),
+      ]);
+      if (!indexResponse.ok) throw new Error(`Índice CAMS indisponível (${indexResponse.status}).`);
+      index = await indexResponse.json();
+      if (statesResponse.ok) {
+        const statesPayload = await statesResponse.json();
+        stateFeatures = Array.isArray(statesPayload.features)
+          ? statesPayload.features.filter((feature) => feature?.geometry)
+          : [];
+        statePolygons = stateFeatures.map((feature) => feature.geometry);
+      } else {
+        stateFeatures = [];
+        statePolygons = [];
+      }
+      if (municipalitiesResponse.ok) {
+        const municipalitiesPayload = await municipalitiesResponse.json();
+        municipalityFeatures = Array.isArray(municipalitiesPayload.features)
+          ? municipalitiesPayload.features.filter((feature) => feature?.geometry)
+          : [];
+        municipalityPolygons = municipalityFeatures.map((feature) => feature.geometry);
+      } else {
+        municipalityFeatures = [];
+        municipalityPolygons = [];
+      }
+      const [pm25Response, smokeResponse] = await Promise.all([
+        fetch(`./data/cams_analises/${encodeURIComponent(index.products.pm25)}`, { cache: "no-store" }),
+        fetch(`./data/cams_analises/${encodeURIComponent(index.products.smoke)}`, { cache: "no-store" }),
+      ]);
+      if (!pm25Response.ok || !smokeResponse.ok) throw new Error("Produtos CAMS indisponíveis.");
+      pm25 = await pm25Response.json();
+      smoke = await smokeResponse.json();
+      if (index.products.instant) {
+        try {
+          const response = await fetch(`./data/cams_analises/${encodeURIComponent(index.products.instant)}`, { cache: "no-store" });
+          if (!response.ok) throw new Error(`Produto instantâneo indisponível (${response.status}).`);
+          const payload = await response.json();
+          const time = Date.parse(payload.time_utc);
+          const cycle = Date.parse(payload.cycle_utc);
+          const utcTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+          if (payload.version !== 1 || payload.unit !== "µg/m³" ||
+              !utcTimestamp.test(payload.time_utc) || !utcTimestamp.test(payload.cycle_utc) || !Number.isFinite(time) ||
+              !Number.isFinite(cycle) || cycle > time || !Array.isArray(payload.values) ||
+              payload.values.length !== index.grid.latitudes.length * index.grid.longitudes.length) {
+            throw new Error("Produto instantâneo CAMS inválido.");
+          }
+          instant = payload;
+          instantError = "";
+        } catch (error) {
+          instant = null;
+          instantError = "Falha ao carregar o produto instantâneo.";
+          console.error(error);
+        }
+      }
+      const day = pm25.days[pm25.days.length - 1];
+      $("air-period").textContent = `${day.date} · Manaus`;
+      $("air-status").textContent = statePolygons.length
+        ? `Último dia completo: ${index.last_complete_day}. Grade modelada de 0,4° (~40 km). Máscara fixa: centro da célula dentro da Amazônia Legal.`
+        : "Limites estaduais indisponíveis. A máscara fixa impede a exibição das células até a leitura dos nove estados.";
+      setProduct(product);
+    } catch (error) {
+      $("air-status").textContent = "Não foi possível carregar os produtos CAMS locais.";
+      $("air-status").classList.add("error");
+      console.error(error);
+    }
+  }
+
+  $("air-product-pm25").addEventListener("click", () => setProduct("pm25"));
+  $("air-product-smoke").addEventListener("click", () => setProduct("smoke"));
+  for (const button of document.querySelectorAll("[data-air-window]")) {
+    button.addEventListener("click", () => setWindow(Number(button.dataset.airWindow)));
+  }
+  load();
+
+  return {
+    setVisible(value) {
+      visible = Boolean(value);
+      if (overlay) {
+        if (visible) overlay.addTo(map);
+        else map.removeLayer(overlay);
+      }
+    },
+    setOpacity(value) {
+      pane.style.opacity = String(value);
+    },
+  };
+}

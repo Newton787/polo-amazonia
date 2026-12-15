@@ -9,7 +9,7 @@
   <link rel="icon" href="./assets/img/polo-amazonia-icon.png?v=2" type="image/png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-  <link rel="stylesheet" href="./assets/css/style.css?v=170">
+  <link rel="stylesheet" href="./assets/css/style.css?v=183">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.12.1/proj4.js"
@@ -17,7 +17,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"
     integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
   <script defer src="./assets/js/welcome.js?v=1"></script>
-  <script type="module" src="./assets/js/map.js?v=197"></script>
+  <script type="module" src="./assets/js/map.js?v=206"></script>
 </head>
 <body>
   <header class="topbar">
@@ -162,6 +162,12 @@
                 <span class="map-legend-note">Faixas de 24h antes do foco mais recente da área. Aro ilustrativo de 375 m; aproxime para ler os números.</span>
                 <span class="map-legend-note">Não representa perímetro de incêndio nem ausência de fogo fora das áreas.</span>
               </section>
+              <section id="air-map-legend" class="fire-map-legend map-legend-inline" tabindex="0" aria-label="Legenda de qualidade do ar" hidden>
+                <h2>QUALIDADE DO AR · CAMS GLOBAL</h2>
+                <div id="air-map-legend-content" class="air-map-legend-content">
+                  <span>Carregando legenda de qualidade do ar…</span>
+                </div>
+              </section>
             </div>
             <div id="layer-map-legend" class="map-layer-legend" hidden></div>
             <p id="map-legend-visibility" class="map-legend-visibility" hidden>Camada oculta no mapa.</p>
@@ -212,6 +218,7 @@
           <button type="button" id="mode-thermal" aria-pressed="false">Anomalia&nbsp;térmica<br>GOES-19</button>
           <button type="button" id="mode-anomaly" aria-pressed="false">Anomalia Focos de calor</button>
           <button type="button" id="mode-priority" aria-pressed="false">Áreas prioritárias</button>
+          <button type="button" id="mode-air" aria-pressed="false">Qualidade do ar</button>
         </div>
         <div id="priority-panel" hidden>
           <details class="fire-info priority-info">
@@ -261,6 +268,68 @@
             </details>
           </section>
           </div>
+        </div>
+        <div id="air-panel" hidden>
+          <details class="air-data-info">
+            <summary>ENTENDA O DADO (QUALIDADE DO AR)</summary>
+            <p>Produtos modelados CAMS Global na grade nativa de 0,4° (~40 km). Indicam concentração estimada de PM2,5 e presença de aerossóis orgânicos e de carbono negro; não são medições pontuais de sensores locais nem diagnóstico de saúde.</p>
+          </details>
+          <section class="control-section" aria-labelledby="air-products-heading">
+            <div class="section-title"><h2 id="air-products-heading">PRODUTOS DO AR</h2><span id="air-period">CAMS GLOBAL</span></div>
+            <div class="territory-metrics air-product-metrics" role="group" aria-label="Escolher produto de qualidade do ar">
+              <button type="button" class="territory-metric active" id="air-product-pm25" aria-pressed="true">
+                <span>CONCENTRAÇÃO DE PM2,5</span>
+              </button>
+              <button type="button" class="territory-metric" id="air-product-smoke" aria-pressed="false">
+                <span>CORREDOR DE FUMAÇA</span>
+              </button>
+            </div>
+            <p id="air-status" class="status-message" role="status" aria-live="polite">Carregando análises CAMS…</p>
+          </section>
+          <section class="control-section" id="air-location-section" aria-labelledby="air-location-heading">
+            <div class="section-title"><h2 id="air-location-heading">LOCAL CONSULTADO</h2><span>PM2,5</span></div>
+            <p id="air-location-status" class="status-message" role="status" aria-live="polite">Clique em um estado da Amazônia Legal no mapa.</p>
+            <div id="air-location-detail" hidden>
+              <p id="air-location-name" class="air-location-name"></p>
+              <p id="air-location-coordinates" class="status-message"></p>
+              <p id="air-location-value" class="air-location-value"></p>
+              <p class="status-message">Média diária modelada da célula CAMS mais próxima, não uma medição no ponto. Horário de Manaus (UTC-4).</p>
+              <details class="trend-details">
+                <summary>Faixas da classificação</summary>
+                <p>Em µg/m³: Bom de 0 a menos de 25; Moderado de 25 a menos de 50; Ruim de 50 a menos de 75; Muito ruim de 75 a menos de 125; Péssimo a partir de 125.</p>
+              </details>
+              <div class="section-title"><h2>EVOLUÇÃO DIÁRIA</h2><span>µg/m³</span></div>
+              <div id="air-location-history"></div>
+              <details class="trend-details">
+                <summary>Ver valores diários</summary>
+                <table>
+                  <caption>Estimativas diárias de PM2,5 na célula selecionada, em µg/m³</caption>
+                  <thead><tr><th scope="col">Data</th><th scope="col">PM2,5</th></tr></thead>
+                  <tbody id="air-location-values"></tbody>
+                </table>
+              </details>
+            </div>
+          </section>
+          <section class="control-section" id="air-window-section" aria-labelledby="air-window-heading" hidden>
+            <div class="section-title"><h2 id="air-window-heading">JANELA DE FREQUÊNCIA</h2><span>DIAS CIVIS</span></div>
+            <div id="air-window-buttons" class="trend-periods air-window-buttons" role="group" aria-label="Selecionar janela móvel">
+              <button type="button" data-air-window="3" aria-pressed="false">3 dias</button>
+              <button type="button" data-air-window="5" aria-pressed="false">5 dias</button>
+              <button type="button" data-air-window="15" aria-pressed="false">15 dias</button>
+              <button type="button" data-air-window="30" aria-pressed="false">30 dias</button>
+              <button type="button" class="active" data-air-window="45" aria-pressed="true">45 dias</button>
+            </div>
+          </section>
+          <section class="control-section" aria-labelledby="air-interpretation-heading">
+            <div class="section-title"><h2 id="air-interpretation-heading">COMO INTERPRETAR</h2><span>ESTIMATIVA</span></div>
+            <details class="fire-info" open>
+              <summary>Nota técnica</summary>
+              <p id="air-method-description">PM2,5 é apresentado como média diária em µg/m³. Os corredores representam a frequência percentual de dias em que a média de matéria orgânica somada ao carbono negro excede 0,15 de espessura óptica.</p>
+              <p>A diretriz OMS de PM2,5 para 24 horas considera o percentil 99 anual; a comparação diária isolada não determina conformidade com a diretriz.</p>
+              <p>O modelo pode apresentar erros por emissão, transporte, nuvens, topografia e resolução. Ausências são mostradas como indisponíveis; não são zero nem prova de trajetória ou origem da fumaça.</p>
+              <p>Fonte: CAMS Global / IFS-COMPO. Período local exibido em Manaus (UTC-4).</p>
+            </details>
+          </section>
         </div>
         <div id="thermal-panel" hidden>
           <details class="thermal-data-info">

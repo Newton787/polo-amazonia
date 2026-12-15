@@ -96,6 +96,97 @@ em `focos_anuais_diarios.json`. Ela usa NOAA-20 na mesma janela local e contém
 somente dias até a atualização, incluindo o dia corrente parcial. A interface
 exige que essa série corresponda à atualização dos totais mensais.
 
+### PM2,5 CAMS local
+
+Para processar arquivos CAMS Global NetCDF já baixados, sem acessar a rede,
+coloque-os em `tmp_cams/` e execute:
+
+```powershell
+python scripts\build_cams_layer.py
+```
+
+Use `--input-dir` e `--output-dir` para outras pastas; `--threshold 15
+--threshold 25` define os limiares diários em µg/m³. Por padrão são 15 e 25.
+O índice `data/cams/pm25.json` contém grade, médias diárias, número de horas
+válidas por célula, dias válidos e estatísticas por limiar. Os arquivos
+referenciados em `data/cams/horas/` contêm séries horárias, valores em ordem
+de linhas da grade e ciclos UTC. Os arquivos de entrada não são copiados.
+
+O histórico acumula os 90 dias locais até o último horário válido disponível,
+inclusive previsões, e usa o ciclo mais recente quando há sobreposição. Médias
+parciais ficam visíveis com sua cobertura, mas somente dias com 24 valores por
+célula entram nas contagens; um dia incompleto ou ausente interrompe sequências.
+Os dados são estimativas modeladas na grade original de 0,4° (~40 km), não
+medições pontuais nem resultados na resolução de 5 km. Não são uma avaliação
+de conformidade. O pipeline local não publica automaticamente a camada no site.
+
+### Análises locais CAMS ADS
+
+Para processar arquivos ADS já baixados, sem acesso à rede, organize-os em
+subpastas `pm2p5`, `omaod550` e `bcaod550` e execute:
+
+```powershell
+python scripts\process_cams.py --input-dir D:\CAMS_POLOWEB\historico_45d
+python -m pytest tests\test_process_cams.py tests\test_cams_processor.py
+```
+
+Uma nova execução com `--input-dir` apontando para ciclos recentes mescla as
+horas ao histórico, sem duplicação. Os produtos ficam em
+`data/cams_analises/`, separado do pipeline operacional acima; `--output-dir`
+permite mudar o destino. `indice.json` identifica os arquivos JSON da série
+diária de PM2,5, da frequência de fumaça, da previsão instantânea e de até 24
+estimativas horárias de PM2,5 em `products`, além dos arquivos
+de estado horário compactado em `hourly_files`. Preserve o índice **e todos os
+arquivos referenciados** para atualizar incrementalmente; os NetCDF de entrada
+não são copiados. O estado mantém até 90 dias locais e pode ser volumoso.
+
+As médias usam dias civis completos em Manaus e exigem 24 valores válidos por
+célula; valores indisponíveis são `null`. Para cada janela de 3, 5, 15, 30 e
+45 dias, o produto informa `available_days` e `frequency_percent`: percentual
+de dias com média diária de AOD de matéria orgânica mais carbono negro
+estritamente maior que 0,15. Quando falta algum dia ou valor, a frequência da
+célula é `null`. Os produtos são estimativas modeladas na resolução nativa
+de 0,4° (~40 km), não medições de 5 km. O indicador de aerossóis não comprova
+trajetória ou origem da fumaça. Este comando local não faz download nem
+publica os arquivos; a atualização automatizada é descrita abaixo.
+
+A aba “Qualidade do ar” da interface apresenta a concentração diária de PM2,5
+e a frequência de corredores modelados em janelas de 3, 5, 15, 30 e 45 dias.
+Os produtos ficam em `data/cams_analises/` e são identificados no mapa como
+estimativas CAMS Global na grade nativa de 0,4°, não como medições pontuais.
+No painel lateral, o gráfico diário acrescenta, quando disponível para o dia
+atual em Manaus, o último horário válido da previsão instantânea de PM2,5.
+A barra hachurada não é média diária; sua cor é apenas indicativa, não uma
+avaliação diária. No cartão do mapa, o gráfico mostra estimativas instantâneas
+horárias das últimas 24 horas, com lacunas para horários ausentes. A média só é
+exibida com 24 valores válidos; não se trata de medições ou médias horárias.
+Horários futuros não entram nesses produtos nem nas estatísticas diárias, que
+também excluem o dia civil ainda em andamento.
+
+### Atualização diária CAMS
+
+O workflow `.github/workflows/update_cams.yml` solicita os três ciclos UTC mais
+recentes, incluindo o dia corrente, às 08h30 e 13h30 UTC. A atualização depende
+da disponibilidade dos dados no ADS; falhas da coleta interrompem o workflow.
+O histórico incremental e os produtos são armazenados em releases mensais
+`polo-cams-AAAA-MM`, sem substituir a release operacional `polo-data-*`. O
+índice de cada snapshot só é publicado depois dos arquivos referenciados; o
+Pages restaura apenas os produtos públicos. A atualização horária do site e a
+publicação completa também recuperam o snapshot CAMS mais recente.
+O recorte ADS usa
+`[20.0, -95.0, -60.0, -25.0]`, equivalente ao limite travado da América do Sul
+no canvas em `[norte, oeste, sul, leste]`. Arquivos brutos são temporários em
+`/tmp/cams_raw` no GitHub Actions e não são versionados.
+
+Configure apenas os Repository Secrets `CDSAPI_URL` e `CDSAPI_KEY`. Não coloque
+credenciais no repositório ou nos arquivos de configuração. Para processar
+manualmente duas datas recentes:
+
+```powershell
+python scripts\update_cams_ads.py --output-dir D:\CAMS_POLOWEB\cams_raw --start 2026-12-12 --end 2026-12-13
+python scripts\process_cams.py --input-dir D:\CAMS_POLOWEB\cams_raw --output-dir data\cams_analises
+```
+
 ## Testes
 
 Os testes Python podem ser executados com:

@@ -42,6 +42,24 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
 
 ## Componentes existentes
 
+- Qualidade do ar: a consulta por clique apresenta estado, município,
+  coordenadas e histórico diário da célula CAMS mais próxima, como estimativa
+  modelada em Manaus, não medição pontual. A classificação textual usa as
+  faixas em µg/m³: [0, 25), [25, 50), [50, 75), [75, 125) e [125, ∞),
+  respectivamente Bom, Moderado, Ruim, Muito ruim e Péssimo. O mapa e sua
+  legenda usam as mesmas faixas e cores do cartão; a legenda destaca o início
+  de cada faixa dentro da barra colorida. O cartão no mapa mostra
+  variação diária, referência OMS de 24 horas, frequência de fumaça em cinco
+  dias e gráfico das estimativas instantâneas das últimas 24 horas, com lacunas
+  e média somente quando todos os 24 valores estão disponíveis. O painel lateral
+  mostra sete dias de PM2,5 e resumo dos 15 dias completos. Períodos incompletos
+  não são apresentados como estatísticas completas; a referência OMS de 24
+  horas corresponde ao percentil 99 anual. As coordenadas do clique podem ser
+  copiadas no cartão; as limitações permanecem na nota técnica do painel. As
+  barras diárias usam a mesma classificação textual e paleta da concentração.
+  Uma oitava barra hachurada mostra a última previsão instantânea válida de
+  hoje em Manaus, quando disponível; a cor é indicativa e não representa uma
+  avaliação diária. Informar horário, ausência e distinção da média diária.
 - A análise local de anomalias alterna um único painel entre o recorte territorial
   (resumo, navegação hierárquica e maiores anomalias) e o detalhe do hexágono.
   Mapa, ranking territorial e detalhe usam os mesmos produtos de células e

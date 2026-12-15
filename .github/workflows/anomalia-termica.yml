@@ -45,6 +45,8 @@ jobs:
           tar -xf data/cache/site-artifact/artifact.tar -C _site
           test -s _site/index.html
           test -d _site/data/live
+      - name: Atualizar produtos públicos CAMS
+        run: python scripts/cams_release.py restore --output-dir _site/data/cams_analises --public-only
       - name: Restaurar limites territoriais
         shell: bash
         run: |

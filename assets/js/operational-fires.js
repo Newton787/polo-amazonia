@@ -754,7 +754,8 @@ export function initOperationalFires(map, L) {
     $("map-place").textContent = nestedName || (browseKind ? categoryNames[browseKind] : selection.mapName);
     const description = mode === "fires" ? "Focos de calor · limites simplificados" :
       mode === "thermal" ? "Anomalia térmica · GOES-19" :
-        mode === "priority" ? "Áreas prioritárias · experimental" : "Anomalia local · comparação histórica";
+        mode === "priority" ? "Áreas prioritárias · experimental" :
+          mode === "air" ? "Qualidade do ar · estimativa CAMS" : "Anomalia local · comparação histórica";
     $("map-description").textContent = description;
     $("mobile-map-description").textContent = description;
     const list = $("territory-list");
@@ -2051,7 +2052,7 @@ export function initOperationalFires(map, L) {
       this.setMode(value ? "fires" : "anomaly");
     },
     setMode(nextMode) {
-      if (!["fires", "anomaly", "thermal", "priority"].includes(nextMode)) throw new Error("Modo de mapa inválido.");
+      if (!["fires", "anomaly", "thermal", "priority", "air"].includes(nextMode)) throw new Error("Modo de mapa inválido.");
       if (mode === nextMode) return;
       if (mobileSelectionKind) endMobileSelection();
       closeMenu();

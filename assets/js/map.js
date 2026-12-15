@@ -8,6 +8,7 @@ import { SOUTH_AMERICA_BOUNDS } from "./wind-layer.js?v=4";
 import { initLocationControl } from "./location-control.js?v=1";
 import { initGeoPdfExport } from "./geopdf.js?v=4";
 import { initPriorityAreas } from "./priority-areas.js?v=16";
+import { initCamsAirQuality } from "./cams-air-quality.js?v=17";
 import { dailyBackground } from "./card-sparkline.js";
 
 const $ = (id) => document.getElementById(id);
@@ -425,6 +426,7 @@ function init() {
   const priority = initPriorityAreas(map, L, fires, () => {
     if (layersMobile.matches && mobileLayersOpen) finishMobileTransition(false);
   });
+  const airQuality = initCamsAirQuality(map, L);
   const mapArea = document.querySelector(".map-area");
   let scrollFrame;
   const updateMapHeight = () => {
@@ -554,7 +556,7 @@ function init() {
   const areaLayer = L.featureGroup();
   function applyAnalysisAppearance() {
     const shown = analysisVisible && analysisOpacity > 0;
-    for (const pane of [map.getPane("firePane"), anomalyPane, map.getPane("thermalPane"), map.getPane("priorityPane")]) {
+    for (const pane of [map.getPane("firePane"), anomalyPane, map.getPane("thermalPane"), map.getPane("priorityPane"), map.getPane("camsAirPane")]) {
       pane.style.opacity = String(analysisOpacity);
       pane.style.visibility = shown ? "" : "hidden";
     }
@@ -1501,15 +1503,17 @@ function init() {
   }
   for (const button of buttons) button.addEventListener("click", () => loadPeriod(Number(button.dataset.days)));
   let anomalyLoaded = false;
-  for (const mode of ["fires", "anomaly", "thermal", "priority"]) {
+  for (const mode of ["fires", "anomaly", "thermal", "priority", "air"]) {
     $(`mode-${mode}`).addEventListener("click", () => {
       const anomaly = mode === "anomaly";
       const thermalMode = mode === "thermal";
       const priorityMode = mode === "priority";
+      const airMode = mode === "air";
       $("fire-panel").hidden = mode !== "fires";
       $("anomaly-panel").hidden = !anomaly;
       $("thermal-panel").hidden = !thermalMode;
       $("priority-panel").hidden = !priorityMode;
+      $("air-panel").hidden = !airMode;
       const statistics = $("territory-statistics");
       const countSection = $("thermal-count-section");
       if (thermalMode) {
@@ -1527,11 +1531,12 @@ function init() {
       $("fire-territory-info").hidden = mode !== "fires";
       $("territory-statistics").hidden = anomaly;
       $("priority-territory-info").hidden = !priorityMode;
+      $("air-map-legend").hidden = !airMode;
       $("fire-map-legend").hidden = mode !== "fires";
       $("anomaly-map-legend").hidden = !anomaly;
       $("thermal-map-legend").hidden = !thermalMode;
       $("priority-map-legend").hidden = !priorityMode;
-      for (const name of ["fires", "anomaly", "thermal", "priority"]) {
+      for (const name of ["fires", "anomaly", "thermal", "priority", "air"]) {
         const active = name === mode;
         $(`mode-${name}`).classList.toggle("active", active);
         $(`mode-${name}`).setAttribute("aria-pressed", String(active));
@@ -1540,6 +1545,7 @@ function init() {
       thermal.setVisible(thermalMode);
       countSection.hidden = !thermalMode;
       priority.setVisible(priorityMode);
+      airQuality.setVisible(airMode);
       layersManager.setTerritorialMode(mode);
       if (anomaly) {
         hexLayer.addTo(map);

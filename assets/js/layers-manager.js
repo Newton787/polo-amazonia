@@ -78,6 +78,10 @@ const territorialLegends = {
   priority: [
     { id: "priority", name: "Perímetro de atenção", color: "#d89047" },
   ],
+  air: [
+    { id: "pm25", name: "Concentração PM2,5", color: "#fb923c" },
+    { id: "smoke", name: "Corredor modelado de fumaça", color: "#7e22ce" },
+  ],
 };
 
 export function initLayersManager(map, L, basemapLayers, territorialLayer) {

@@ -144,7 +144,8 @@ export async function createGeoPdf(PDFLib, mapCanvas, footer, northWest, southEa
 function mapDescription(map) {
   const analysis = document.querySelector(".view-modes button.active")?.textContent.trim() || "Análise territorial";
   const statusId = document.getElementById("mode-thermal").classList.contains("active") ? "thermal-status" :
-    document.getElementById("mode-anomaly").classList.contains("active") ? "load-status" : "fires-status";
+    document.getElementById("mode-anomaly").classList.contains("active") ? "load-status" :
+      document.getElementById("mode-air").classList.contains("active") ? "air-status" : "fires-status";
   const dataStatus = document.getElementById(statusId).textContent.trim();
   const layers = [...document.querySelectorAll("#layers-list .layer-card-title")].map((node) => node.textContent.trim());
   const dailyDates = [...document.querySelectorAll("#layers-list .layer-card")]
@@ -188,7 +189,7 @@ function mapDescription(map) {
 }
 
 function viewSignature() {
-  const ids = ["mode-fires", "mode-thermal", "mode-anomaly", "fires-status", "thermal-status", "load-status", "goes-map-clock"];
+  const ids = ["mode-fires", "mode-thermal", "mode-anomaly", "mode-priority", "mode-air", "fires-status", "thermal-status", "load-status", "air-status", "goes-map-clock"];
   return JSON.stringify({
     values: ids.map((id) => {
       const element = document.getElementById(id);
