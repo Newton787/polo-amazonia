@@ -150,12 +150,42 @@ de 0,4° (~40 km), não medições de 5 km. O indicador de aerossóis não compr
 trajetória ou origem da fumaça. Este comando local não faz download nem
 publica os arquivos; a atualização automatizada é descrita abaixo.
 
+PM2,5 é ajustado globalmente como `max(0, 1.643567614797325 × CAMS +
+3.0939361598146284)` em µg/m³, após a média diária ou para cada estimativa
+horária. Os coeficientes foram calibrados por mínimos quadrados com 10.112 pares
+de 01/01 a 21/10/2026, usando médias diárias do CAMS NRT a cada três horas e o
+maior valor diário dos canais A e B PurpleAir. A aplicação aos horários e
+previsões é uma extrapolação da calibração diária, sem validação horária; o POLO
+usa CAMS ADS horário e ciclo de 00 UTC, não a mesma amostragem do ajuste.
+O ajuste não transforma estimativas em medições nem substitui validação local.
+O histórico horário interno permanece bruto, evitando ajuste repetido; a
+frequência de fumaça OM+BC não é alterada. O primeiro processamento completo
+recalcula os produtos armazenados; até então, produtos antigos são identificados
+como não ajustados. A atualização horária exige esse processamento completo.
+
 A aba “Qualidade do ar” da interface apresenta a concentração diária de PM2,5
-e a frequência de corredores modelados em janelas de 3, 5, 15, 30 e 45 dias.
-Na concentração de PM2,5, a média diária é o padrão; o seletor permite carregar
-sob demanda e escolher horários atuais e futuros disponíveis da previsão CAMS.
-O mapa e o cartão identificam o horário selecionado; suas faixas são indicativas,
-não classificações diárias. A consulta lateral continua sendo diária.
+e a frequência de corredores modelados em janelas de 3, 5, 15, 30 e 45 dias,
+com três dias selecionados inicialmente no corredor de fumaça.
+Na concentração de PM2,5, o padrão é a hora atual automática; ao entrar na
+análise, a série horária é carregada e o mapa avança a cada hora com as previsões
+CAMS já disponíveis, mesmo sem nova coleta. Se faltar o horário atual, o mapa
+informa a ausência sem substituí-lo por outro horário. O seletor também permite
+escolher uma hora fixa, navegar pelas datas e horas anteriores ou futuras, ou
+voltar à média diária. As setas selecionam a hora anterior ou seguinte, inclusive
+entre datas; lacunas dentro do período aparecem como indisponíveis, sem substituição.
+a faixa também pode ser arrastada com mouse ou toque. Na média diária, o seletor de mês e ano e os cartões
+roláveis permitem escolher dias com dados. As setas selecionam o dia anterior
+ou seguinte, inclusive entre meses, e a faixa pode ser arrastada sem barra
+visível. Dias ausentes são identificados, sem substituição. Navegar entre meses
+não muda o mapa até selecionar um dia. A data mais recente acompanha novas atualizações, enquanto uma data
+histórica permanece selecionada. Se seus dados desaparecerem, o mapa informa
+a indisponibilidade sem substituí-la. A consulta lateral continua apresentando
+o dia mais recente e o cartão mantém a média das últimas 12 horas, identificando
+separadamente o valor histórico selecionado no mapa. Horários sem dados ficam indisponíveis e o botão “Voltar
+à hora atual automática” retoma o avanço. O gráfico aberto avança a cada hora;
+ambos preservam lacunas quando as previsões se esgotam.
+Mapa e cartão identificam o horário; suas faixas são indicativas, não
+classificações diárias. A consulta lateral continua sendo diária.
 Os produtos ficam em `data/cams_analises/` e são identificados no mapa como
 estimativas CAMS Global na grade nativa de 0,4°, não como medições pontuais.
 No painel lateral, o gráfico diário acrescenta, quando disponível para o dia

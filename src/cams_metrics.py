@@ -8,6 +8,22 @@ import numpy as np
 MANAUS = ZoneInfo("America/Manaus")
 UTC = dt.timezone.utc
 
+PM25_ADJUSTMENT = {
+    "id": "purpleair-global-2026-10-21",
+    "slope": 1.643567614797325,
+    "intercept": 3.0939361598146284,
+    "calibration_start": "2026-01-01",
+    "calibration_end": "2026-10-21",
+    "paired_samples": 10112,
+    "reference": "Maior valor diário dos canais A e B PurpleAir",
+    "calibration": "Regressão linear de médias diárias CAMS NRT de 3 em 3 horas",
+    "hourly_limitation": "Aplicação horária e à previsão extrapola calibração diária.",
+}
+
+
+def adjust_pm25(values):
+    return np.maximum(0.0, PM25_ADJUSTMENT["slope"] * values + PM25_ADJUSTMENT["intercept"])
+
 
 def daily_means(frames):
     groups = {}

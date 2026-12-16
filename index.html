@@ -9,7 +9,7 @@
   <link rel="icon" href="./assets/img/polo-amazonia-icon.png?v=2" type="image/png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-  <link rel="stylesheet" href="./assets/css/style.css?v=186">
+  <link rel="stylesheet" href="./assets/css/style.css?v=193">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.12.1/proj4.js"
@@ -17,7 +17,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"
     integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
   <script defer src="./assets/js/welcome.js?v=1"></script>
-  <script type="module" src="./assets/js/map.js?v=214"></script>
+  <script type="module" src="./assets/js/map.js?v=223"></script>
 </head>
 <body>
   <header class="topbar">
@@ -233,14 +233,52 @@
               </button>
             </div>
             <div id="air-map-time-section" class="air-map-time">
-              <label for="air-map-time">Horário do mapa · Manaus (UTC-4)</label>
-              <select id="air-map-time" disabled>
-                <option value="daily">Média diária</option>
-                <option value="load">Carregar previsão horária</option>
-              </select>
+              <div class="air-time-heading"><strong>TEMPO DO MAPA</strong><span> · Manaus (UTC-4)</span></div>
+              <fieldset id="air-time-controls" disabled>
+                <legend class="layers-visually-hidden">Tempo do mapa</legend>
+                <div class="air-time-modes" role="group" aria-label="Tipo de período">
+                  <button type="button" id="air-time-daily" aria-pressed="false">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v15H4zM8 3v4m8-4v4M4 9h16M8 12h2m4 0h2m-8 3h2m4 0h2"></path></svg>
+                    <span>Média diária</span>
+                  </button>
+                  <button type="button" id="air-time-hourly" aria-pressed="true" class="active">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 2"></path></svg>
+                    <span>Hora</span>
+                  </button>
+                </div>
+                <div id="air-time-daily-controls" hidden>
+                  <label for="air-time-daily-month">Mês da média diária (Manaus)</label>
+                  <div class="air-time-date-row">
+                    <button type="button" id="air-time-previous-month" class="air-time-arrow" aria-label="Mês anterior">‹</button>
+                    <select id="air-time-daily-month"></select>
+                    <button type="button" id="air-time-next-month" class="air-time-arrow" aria-label="Próximo mês">›</button>
+                  </div>
+                  <div class="air-time-hours-row">
+                    <button type="button" id="air-time-previous-days" class="air-time-arrow" aria-label="Selecionar dia anterior">‹</button>
+                    <div id="air-time-days" class="air-time-hours" role="group" aria-label="Dias da média diária" tabindex="0"></div>
+                    <button type="button" id="air-time-next-days" class="air-time-arrow" aria-label="Selecionar próximo dia">›</button>
+                  </div>
+                </div>
+                <div id="air-time-hourly-controls">
+                  <label for="air-time-date">Data e hora (estimativa modelada)</label>
+                  <div class="air-time-date-row">
+                    <button type="button" id="air-time-previous-date" class="air-time-arrow" aria-label="Data anterior">‹</button>
+                    <select id="air-time-date" aria-label="Data em Manaus"></select>
+                    <button type="button" id="air-time-next-date" class="air-time-arrow" aria-label="Próxima data">›</button>
+                  </div>
+                  <div class="air-time-hours-row">
+                    <button type="button" id="air-time-previous-hours" class="air-time-arrow" aria-label="Selecionar hora anterior">‹</button>
+                    <div id="air-time-hours" class="air-time-hours" role="group" aria-label="Horários disponíveis" tabindex="0"></div>
+                    <button type="button" id="air-time-next-hours" class="air-time-arrow" aria-label="Selecionar próxima hora">›</button>
+                  </div>
+                  <button type="button" id="air-time-now" class="air-time-link" hidden>Voltar à hora atual automática</button>
+                  <button type="button" id="air-time-retry" class="air-time-link" hidden>Tentar carregar horários novamente</button>
+                </div>
+              </fieldset>
               <p id="air-map-time-status" class="status-message" role="status" aria-live="polite"></p>
             </div>
             <p id="air-status" class="status-message" role="status" aria-live="polite">Carregando análises CAMS…</p>
+            <p id="air-adjustment-status" class="status-message"></p>
             <details class="fire-info">
               <summary aria-label="Informações sobre qualidade do ar">info</summary>
               <p>Produtos modelados CAMS Global na grade nativa de 0,4° (~40 km). Indicam concentração estimada de PM2,5 e presença de aerossóis orgânicos e de carbono negro; não são medições pontuais de sensores locais nem diagnóstico de saúde.</p>
@@ -274,11 +312,11 @@
           <section class="control-section" id="air-window-section" aria-labelledby="air-window-heading" hidden>
             <div class="section-title"><h2 id="air-window-heading">JANELA DE FREQUÊNCIA</h2><span>DIAS CIVIS</span></div>
             <div id="air-window-buttons" class="trend-periods air-window-buttons" role="group" aria-label="Selecionar janela móvel">
-              <button type="button" data-air-window="3" aria-pressed="false">3 dias</button>
+              <button type="button" class="active" data-air-window="3" aria-pressed="true">3 dias</button>
               <button type="button" data-air-window="5" aria-pressed="false">5 dias</button>
               <button type="button" data-air-window="15" aria-pressed="false">15 dias</button>
               <button type="button" data-air-window="30" aria-pressed="false">30 dias</button>
-              <button type="button" class="active" data-air-window="45" aria-pressed="true">45 dias</button>
+              <button type="button" data-air-window="45" aria-pressed="false">45 dias</button>
             </div>
           </section>
           <section class="control-section" aria-labelledby="air-interpretation-heading">
@@ -286,6 +324,7 @@
             <details class="fire-info" open>
               <summary>Nota técnica</summary>
               <p id="air-method-description">PM2,5 é apresentado como média diária ou estimativa horária modelada, conforme o horário selecionado. Os corredores representam a frequência percentual de dias em que a média de matéria orgânica somada ao carbono negro excede 0,15 de espessura óptica.</p>
+              <p>Quando indicado, PM2,5 recebe ajuste linear global calibrado com médias diárias CAMS NRT de 3 em 3 horas e o maior valor diário dos canais A e B PurpleAir. A aplicação aos horários e previsões é uma extrapolação sem validação horária; o POLO usa dados CAMS horários.</p>
               <p>A diretriz OMS de PM2,5 para 24 horas considera o percentil 99 anual; a comparação diária isolada não determina conformidade com a diretriz.</p>
               <p>O modelo pode apresentar erros por emissão, transporte, nuvens, topografia e resolução. Ausências são mostradas como indisponíveis; não são zero nem prova de trajetória ou origem da fumaça.</p>
               <p>Fonte: CAMS Global / IFS-COMPO. Período local exibido em Manaus (UTC-4).</p>

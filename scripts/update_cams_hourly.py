@@ -14,6 +14,7 @@ from scripts.process_cams import (
     load_history, merge, recent_history_dates, store_hourly_pm25_product,
     store_instant_product,
 )
+from src.cams_metrics import PM25_ADJUSTMENT
 
 
 def advance_hourly(output, as_of=None):
@@ -22,6 +23,8 @@ def advance_hourly(output, as_of=None):
     index = json.loads((output / "indice.json").read_text(encoding="utf-8"))
     grid = (np.asarray(index["grid"]["latitudes"]), np.asarray(index["grid"]["longitudes"]))
     index, frames = load_history(output, grid, history_dates=dates)
+    if index.get("pm25_adjustment") != PM25_ADJUSTMENT:
+        raise ValueError("Ajuste PM2,5 ausente ou diferente; execute primeiro o processamento CAMS completo.")
     frames = merge([], frames)
     elapsed = [frame for frame in frames if frame.time <= as_of]
     current = json.loads((output / index["products"]["instant"]).read_text(encoding="utf-8"))

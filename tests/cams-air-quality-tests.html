@@ -1,12 +1,32 @@
 <!doctype html>
 <html lang="pt-BR">
-<head><meta charset="utf-8"><title>POLO CAMS click tests</title></head>
+<head><meta charset="utf-8"><title>POLO CAMS click tests</title><link rel="stylesheet" href="../assets/css/style.css"></head>
 <body>
   <p id="result">RUNNING</p>
   <button id="air-product-pm25"><span>CONCENTRAÇÃO DE PM2,5</span></button><button id="air-product-smoke"><span>CORREDOR DE FUMAÇA</span></button>
-  <div id="air-window-section"></div><div id="air-location-section"></div>
-  <div id="air-map-time-section"><select id="air-map-time"><option value="daily">Média diária</option><option value="load">Carregar previsão horária</option></select><p id="air-map-time-status"></p></div>
+  <div id="air-window-section">
+    <button class="active" data-air-window="3" aria-pressed="true">3 dias</button>
+    <button data-air-window="5" aria-pressed="false">5 dias</button>
+    <button data-air-window="45" aria-pressed="false">45 dias</button>
+  </div><div id="air-location-section"></div>
+  <div id="air-map-time-section" class="air-map-time">
+    <fieldset id="air-time-controls">
+      <button id="air-time-daily" type="button">Média diária</button><button id="air-time-hourly" type="button">Hora</button>
+      <div id="air-time-daily-controls" hidden>
+        <label for="air-time-daily-month">Mês da média diária</label>
+        <button id="air-time-previous-month" type="button">Mês anterior</button><select id="air-time-daily-month"></select><button id="air-time-next-month" type="button">Próximo mês</button>
+        <button id="air-time-previous-days" type="button">Dias anteriores</button><div id="air-time-days" class="air-time-hours" tabindex="0"></div><button id="air-time-next-days" type="button">Próximos dias</button>
+      </div>
+      <div id="air-time-hourly-controls">
+        <button id="air-time-previous-date" type="button">Data anterior</button><select id="air-time-date"></select><button id="air-time-next-date" type="button">Próxima data</button>
+        <button id="air-time-previous-hours" type="button">Horas anteriores</button><div id="air-time-hours" class="air-time-hours" tabindex="0"></div><button id="air-time-next-hours" type="button">Próximas horas</button>
+        <button id="air-time-now" type="button" class="air-time-link" hidden>Voltar à hora atual</button><button id="air-time-retry" type="button" class="air-time-link" hidden>Tentar novamente</button>
+      </div>
+    </fieldset>
+    <p id="air-map-time-status"></p>
+  </div>
   <div id="air-map-legend-content"></div><div id="air-status"></div>
+  <div id="air-adjustment-status"></div>
   <div id="air-period"></div>
   <div id="air-location-status"></div><div id="air-location-detail" hidden></div>
   <div id="air-location-name"></div><div id="air-location-coordinates"></div>
@@ -17,6 +37,9 @@
     const result = document.getElementById("result");
     const get = (id) => document.getElementById(id);
     const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const timeButton = (time) => get("air-time-hours").querySelector(`button[data-air-time="${time}"]`);
+    const activeTime = () => get("air-time-hours").querySelector(".air-time-hour.active")?.dataset.airTime;
+    const dayButton = (date) => get("air-time-days").querySelector(`button[data-air-day="${date}"]`);
     try {
       const RealDate = window.Date;
       let fixedNow = RealDate.parse("2026-12-14T16:30:00Z");
@@ -49,7 +72,7 @@
           { date: "2026-12-13", values: [25, null, 0, 0] },
         ] },
         "./data/cams_analises/smoke.json": { windows: [
-          { days: 45, frequency_percent: [20, 10, 0, 0] },
+          { days: 3, frequency_percent: [20, 10, 0, 0] },
           { days: 5, start: "2026-12-09", end: "2026-12-13", available_days: [5, 4, 5, 5], frequency_percent: [60, null, 0, 0] },
         ] },
         "./data/cams_analises/instant.json": {
@@ -76,7 +99,21 @@
         return { ok: true, json: async () => url.endsWith("indice.json") ? structuredClone(payloads[url]) : payloads[url] };
       };
       const intervals = new Map();
+      const timeouts = new Map();
       let nextInterval = 0;
+      let nextTimeout = 1000000;
+      const nativeSetTimeout = window.setTimeout.bind(window);
+      const nativeClearTimeout = window.clearTimeout.bind(window);
+      window.setTimeout = (callback, delay, ...args) => {
+        if (delay < 10000) return nativeSetTimeout(callback, delay, ...args);
+        const id = ++nextTimeout;
+        timeouts.set(id, callback);
+        return id;
+      };
+      window.clearTimeout = (id) => {
+        if (timeouts.has(id)) timeouts.delete(id);
+        else nativeClearTimeout(id);
+      };
       Object.defineProperty(document, "hidden", { configurable: true, value: false });
       window.setInterval = (callback) => { const id = ++nextInterval; intervals.set(id, callback); return id; };
       window.clearInterval = (id) => intervals.delete(id);
@@ -117,6 +154,46 @@
       await nextFrame();
       assert(rectangles.length === 0, "O desenho pendente deve ser cancelado ao sair da análise");
       air.setVisible(true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await nextFrame();
+      assert(get("air-time-hourly").getAttribute("aria-pressed") === "true" &&
+        get("air-period").textContent.includes("12:00") &&
+        requests.some((url) => url.endsWith("hourly.json")),
+        "A análise deve carregar o horário atual automaticamente apenas quando aberta.");
+      const hourStrip = get("air-time-hours");
+      hourStrip.style.width = "180px";
+      assert(get("air-time-next-hours").disabled, "A navegação deve parar no último quadro disponível.");
+      get("air-time-previous-hours").click();
+      assert(activeTime() === "2026-12-14T15:00:00Z" && get("air-period").textContent.includes("11:00"),
+        "A seta anterior deve selecionar a hora anterior no mapa.");
+      get("air-time-next-hours").click();
+      assert(activeTime() === "2026-12-14T16:00:00Z" && get("air-time-now").hidden &&
+        getComputedStyle(hourStrip).scrollbarWidth === "none" &&
+        getComputedStyle(get("air-time-date")).textAlign === "center" &&
+        getComputedStyle(get("air-time-daily-month")).textAlign === "center",
+        "A seta seguinte deve selecionar a hora seguinte e retomar a hora atual automática.");
+      timeButton("2026-12-14T04:00:00Z").click();
+      get("air-time-previous-hours").click();
+      assert(activeTime() === "2026-12-14T03:00:00Z" && get("air-time-date").value === "2026-12-13",
+        "A hora anterior à meia-noite deve mudar a data.");
+      get("air-time-next-hours").click();
+      assert(activeTime() === "2026-12-14T04:00:00Z" && get("air-time-date").value === "2026-12-14",
+        "A navegação seguinte deve atravessar a meia-noite.");
+      get("air-time-previous-hours").click();
+      timeButton("2026-12-13T17:00:00Z").click();
+      assert(get("air-time-previous-hours").disabled, "A navegação deve parar no primeiro quadro disponível.");
+      get("air-time-hourly").click();
+      timeButton("2026-12-14T15:00:00Z").click();
+      assert(get("air-period").textContent.includes("11:00") && !get("air-time-now").hidden,
+        "Deve ser possível selecionar um horário passado.");
+      get("air-time-previous-date").click();
+      assert(get("air-time-date").value === "2026-12-13" && get("air-period").textContent.includes("13/12/2026"),
+        "A navegação de datas deve selecionar um horário disponível da data anterior.");
+      get("air-time-hourly").click();
+      assert(activeTime() === "2026-12-14T16:00:00Z" && get("air-time-now").hidden,
+        "A opção horária deve retornar à hora atual automática.");
+      get("air-time-daily").click();
+      rectangles.length = 0;
       get("air-product-smoke").click();
       get("air-product-pm25").click();
       await nextFrame();
@@ -133,8 +210,28 @@
         bands[4].getAttribute("aria-label").includes("≥125"), "Legenda de PM2,5 incorreta");
       assert(rectangles[0].fillColor === "#facc15" && rectangles[1].fillColor === "#4ade80",
         "Cores do mapa não correspondem à legenda");
-      assert(!requests.some((url) => url.endsWith("hourly.json")) && get("air-map-time").value === "daily",
-        "A previsão deve ser carregada sob demanda e a média diária deve ser o padrão.");
+      assert(get("air-time-daily").getAttribute("aria-pressed") === "true" &&
+        get("air-time-hourly-controls").hidden && !get("air-time-daily-controls").hidden &&
+        get("air-time-daily-month").value === "2026-12" &&
+        dayButton("2026-12-13").getAttribute("aria-pressed") === "true" &&
+        dayButton("2026-12-14").disabled && get("air-time-next-days").disabled &&
+        getComputedStyle(get("air-time-days")).scrollbarWidth === "none" &&
+        get("air-time-days").children.length === 31,
+        "A média diária deve oferecer as datas disponíveis, inicialmente a mais recente.");
+      get("air-time-previous-days").click();
+      assert(dayButton("2026-12-12").getAttribute("aria-pressed") === "true" &&
+        get("air-period").textContent.includes("2026-12-12"),
+        "A seta anterior deve selecionar o dia anterior no mapa.");
+      get("air-time-next-days").click();
+      assert(dayButton("2026-12-13").getAttribute("aria-pressed") === "true" &&
+        get("air-time-next-days").disabled,
+        "A seta seguinte deve restaurar a data mais recente e parar no limite.");
+      get("air-time-previous-month").click();
+      assert(get("air-time-daily-month").value === "2026-11" &&
+        get("air-time-days").children.length === 30 && dayButton("2026-11-28").disabled &&
+        !dayButton("2026-11-29").disabled && get("air-period").textContent.includes("2026-12-13"),
+        "Navegar meses deve mostrar os dias disponíveis sem mudar a data do mapa.");
+      get("air-time-next-month").click();
       click({ latlng: { lat: -0.05, lng: -60.02 } });
       assert(get("air-location-name").textContent === "Município teste · Amazonas", "Local incorreto");
       assert(get("air-location-coordinates").textContent.includes("-0.0500°, -60.0200°"), "Coordenadas incorretas");
@@ -144,6 +241,32 @@
         get("air-location-history").textContent.includes("14/15 dias válidos") && popupContent.includes("3 de 5 dias (60,0%)") &&
         get("air-location-comparison").textContent.includes("1,7× referência OMS"),
       "Dados parciais ou frequência de fumaça incorretos no cartão");
+      const beforeHistorical = rectangles.length;
+      dayButton("2026-12-01").click();
+      await nextFrame();
+      assert(get("air-period").textContent.includes("2026-12-01") &&
+        get("air-map-time-status").textContent.includes("2026-12-01") &&
+        rectangles[beforeHistorical].fillColor === "#4ade80" &&
+        popupElement.querySelector(".cams-popup-map-time").textContent.includes("2026-12-01") &&
+        popupElement.querySelector(".cams-popup-map-time").textContent.includes("3,0 µg/m³"),
+        "A data escolhida deve atualizar o mapa e identificar seu valor no popup.");
+      get("air-time-previous-days").click();
+      assert(get("air-time-daily-month").value === "2026-11" &&
+        dayButton("2026-11-30").getAttribute("aria-pressed") === "true" &&
+        popupElement.querySelector(".cams-popup-map-time").textContent.includes("2,0 µg/m³"),
+        "A seta anterior deve selecionar o último dia do mês anterior.");
+      get("air-time-previous-days").click();
+      assert(dayButton("2026-11-29").getAttribute("aria-pressed") === "true" &&
+        get("air-time-previous-days").disabled,
+        "A navegação deve parar no primeiro dia disponível.");
+      get("air-time-next-days").click();
+      get("air-time-next-days").click();
+      assert(get("air-time-daily-month").value === "2026-12" &&
+        dayButton("2026-12-01").getAttribute("aria-pressed") === "true",
+        "A seta seguinte deve atravessar a mudança de mês.");
+      dayButton("2026-12-13").click();
+      assert(popupElement.querySelector(".cams-popup-map-time").hidden,
+        "Voltar à data mais recente deve restaurar a atualização automática.");
       assert(get("air-location-history").querySelectorAll(".cams-popup-bar-item").length === 8 &&
         get("air-location-history").querySelector(".cams-popup-bar-instant").parentElement.parentElement.dataset.category === "ruim" &&
         get("air-location-history").textContent.includes("55,0") && get("air-location-history").textContent.includes("instantânea às 12:00") &&
@@ -155,6 +278,40 @@
         popupElement.querySelector(".cams-hourly-line") &&
         popupElement.querySelectorAll(".cams-hourly-chart tbody tr").length === 47 &&
         !popupElement.querySelector(".cams-popup-bars"), "Gráfico horário ou média das 12 estimativas incorreto");
+      const chart = popupElement.querySelector(".cams-hourly-svg");
+      const stops = [...chart.querySelectorAll("linearGradient stop")];
+      assert(chart.querySelector('text[x="26"]').textContent === "150" &&
+        stops.map((stop) => stop.getAttribute("stop-color")).join(",") ===
+          "#4ade80,#4ade80,#facc15,#facc15,#fb923c,#fb923c,#f87171,#f87171,#d8b4fe,#d8b4fe" &&
+        [25, 50, 75, 125].every((threshold, i) =>
+          Math.abs(parseFloat(stops[2 * i + 1].getAttribute("offset")) - 100 * threshold / 150) < 0.001 &&
+          stops[2 * i + 1].getAttribute("offset") === stops[2 * i + 2].getAttribute("offset")) &&
+        chart.querySelector(".cams-hourly-line").style.stroke.includes("cams-hourly-scale-") &&
+        chart.querySelector(".cams-hourly-forecast").style.stroke.includes("cams-hourly-scale-"),
+        "O gráfico deve usar eixo mínimo 150 e faixas discretas nos limiares.");
+      const sampleSvg = chart.cloneNode(true);
+      const sampleLine = sampleSvg.querySelector(".cams-hourly-line");
+      sampleLine.setAttribute("d", "M50 15L50 80");
+      sampleLine.style.strokeWidth = "4";
+      sampleLine.style.fill = "none";
+      sampleSvg.replaceChildren(sampleSvg.querySelector("defs"), sampleLine);
+      sampleSvg.setAttribute("width", "310");
+      sampleSvg.setAttribute("height", "105");
+      const svgUrl = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(sampleSvg)], { type: "image/svg+xml" }));
+      const image = new Image();
+      image.src = svgUrl;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = 310; canvas.height = 105;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      URL.revokeObjectURL(svgUrl);
+      for (const [value, color] of [[12.5, [74, 222, 128]], [37.5, [250, 204, 21]],
+        [62.5, [251, 146, 60]], [100, [248, 113, 113]], [137.5, [216, 180, 254]]]) {
+        const pixel = context.getImageData(50, Math.round(80 - value / 150 * 65), 1, 1).data;
+        assert(color.every((component, i) => pixel[i] === component) && pixel[3] === 255,
+          `Cor incorreta na linha para ${value} µg/m³.`);
+      }
       assert(!popupContent.includes("Estimativa de célula, não medição no ponto") &&
         popupContent.includes("Coordenadas do clique") && popupContent.includes("-0.0500°, -60.0200°"),
       "Apresentação das coordenadas incorreta");
@@ -193,10 +350,20 @@
         get("air-location-history").textContent.includes("Hoje: estimativa instantânea indisponível") &&
         popupElement.querySelector(".cams-hourly-status").textContent.includes("0/12") &&
         popupElement.querySelector(".cams-hourly-mean").textContent === "Indisponível", "Seleção anterior ou valor ausente incorreto");
+      const smokeStart = rectangles.length;
       get("air-product-smoke").click();
       assert(get("air-location-section").hidden &&
-        get("air-map-legend-content").textContent.includes("CORREDOR DE FUMAÇA"),
-      "Consulta PM2,5 ou legenda incorreta no produto de fumaça");
+        get("air-map-legend-content").textContent.includes("CORREDOR DE FUMAÇA") &&
+        get("air-map-legend-content").textContent.includes("3 dias") &&
+        document.querySelector('[data-air-window="3"]').getAttribute("aria-pressed") === "true",
+      "Corredor deve iniciar com a janela de três dias selecionada");
+      await nextFrame();
+      assert(rectangles.length - smokeStart === 4, "A janela inicial de três dias deve desenhar dados no mapa.");
+      document.querySelector('[data-air-window="5"]').click();
+      assert(get("air-map-legend-content").textContent.includes("5 dias") &&
+        document.querySelector('[data-air-window="5"]').getAttribute("aria-pressed") === "true",
+      "A seleção de outra janela deve continuar funcionando.");
+      document.querySelector('[data-air-window="3"]').click();
       const smokeBands = [...get("air-map-legend-content").querySelectorAll(".polo-legend__segment")];
       assert(smokeBands.map((band) => band.textContent).join(",") === "0%,>0–<25%,25–<50%,50–<75%,≥75%",
         "A legenda deve mostrar os limites reais da fumaça.");
@@ -301,32 +468,75 @@
       assert(popupElement.querySelector(".cams-hourly-chart tbody").textContent.includes("42,0"),
         "O gráfico aberto deve atualizar quando um novo produto horário for publicado.");
       assert(popupElement.querySelector(".cams-hourly-forecast").getAttribute("d").includes("L") &&
-        popupElement.querySelector(".cams-hourly-mean").textContent.includes("20,9 µg/m³"),
+        popupElement.querySelector(".cams-hourly-mean").textContent.includes("20,9 µg/m³") &&
+        popupElement.querySelector('.cams-hourly-svg text[x="26"]').textContent === "1000",
         "A previsão deve usar linha separada e não afetar a média passada.");
-      const select = get("air-map-time");
       const hourlyRequests = requests.filter((url) => url.endsWith("hourly-next.json")).length;
-      select.value = "load";
-      select.dispatchEvent(new Event("change"));
+      get("air-time-hourly").click();
       await new Promise((resolve) => setTimeout(resolve, 0));
-      assert(select.value === "2026-12-14T17:00:00Z" &&
+      assert(activeTime() === "2026-12-14T17:00:00Z" &&
         requests.filter((url) => url.endsWith("hourly-next.json")).length === hourlyRequests &&
         get("air-period").textContent.includes("13:00") &&
         get("air-map-legend-content").textContent.includes("cores indicativas"),
-        "O seletor deve aproveitar o cache e identificar a estimativa horária.");
-      select.value = "2026-12-14T18:00:00Z";
+        "O horário automático deve aproveitar o cache e identificar a estimativa horária.");
+      get("air-time-next-hours").click();
+      assert(activeTime() === "2026-12-14T18:00:00Z" &&
+        popupElement.querySelector(".cams-popup-map-time").textContent.includes("1.000,0") &&
+        !get("air-time-now").hidden && get("air-time-next-hours").disabled,
+        "A seta deve selecionar a previsão seguinte no mapa e no popup.");
+      get("air-time-previous-hours").click();
+      assert(activeTime() === "2026-12-14T17:00:00Z" && get("air-time-now").hidden,
+        "A seta anterior deve retornar à hora atual automática.");
+      const requestCountBeforeHour = requests.length;
+      fixedNow += 30 * 60 * 1000;
+      let [timerId, hourCallback] = [...timeouts.entries()][0];
+      timeouts.delete(timerId);
+      hourCallback();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await nextFrame();
+      assert(get("air-period").textContent.includes("14:00") &&
+        popupElement.querySelector(".cams-popup-map-time").textContent.includes("1.000,0") &&
+        [...popupElement.querySelectorAll(".cams-hourly-chart tbody tr")][23].cells[2].textContent === "1.000,0" &&
+        requests.length === requestCountBeforeHour,
+        "Mapa e gráfico devem avançar na virada da hora usando a previsão em cache.");
+      fixedNow += 3600000;
+      [timerId, hourCallback] = [...timeouts.entries()][0];
+      timeouts.delete(timerId);
+      const beforeMissingHour = rectangles.length;
+      hourCallback();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await nextFrame();
+      assert(get("air-period").textContent.includes("15:00") &&
+        get("air-map-time-status").textContent.includes("indisponível") &&
+        popupElement.querySelector(".cams-popup-map-time").textContent.includes("Indisponível") &&
+        rectangles.length === beforeMissingHour,
+        "Sem previsão para a hora atual, o mapa não deve reutilizar outro horário.");
+      fixedNow -= 90 * 60 * 1000;
+      await [...intervals.values()][0]();
       const beforeForecast = rectangles.length;
-      select.dispatchEvent(new Event("change"));
+      timeButton("2026-12-14T18:00:00Z").click();
       await nextFrame();
       assert(rectangles.slice(beforeForecast)[0].fillColor === "#d8b4fe" &&
         popupElement.querySelector(".cams-popup-map-time").textContent.includes("1.000,0 µg/m³") &&
         popupElement.querySelector(".cams-hourly-mean").textContent.includes("20,9") &&
         get("air-location-value").textContent.includes("2026-12-13"),
         "O mapa e o popup devem mostrar o horário selecionado sem alterar médias.");
+      fixedNow += 30 * 60 * 1000;
+      [timerId, hourCallback] = [...timeouts.entries()][0];
+      timeouts.delete(timerId);
+      hourCallback();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert(activeTime() === "2026-12-14T18:00:00Z" &&
+        popupElement.querySelector(".cams-popup-map-time").textContent.includes("1.000,0"),
+        "Um horário escolhido manualmente não deve mudar na virada da hora.");
+      fixedNow -= 30 * 60 * 1000;
+      await [...intervals.values()][0]();
       get("air-product-smoke").click();
-      assert(get("air-map-time-section").hidden && get("air-period").textContent.includes("2026-12-13"),
+      assert(getComputedStyle(get("air-map-time-section")).display === "none" &&
+        get("air-period").textContent.includes("2026-12-13"),
         "O corredor de fumaça não deve mostrar o horário selecionado de PM2,5.");
       get("air-product-pm25").click();
-      assert(!get("air-map-time-section").hidden && select.value === "2026-12-14T18:00:00Z",
+      assert(getComputedStyle(get("air-map-time-section")).display === "grid" && activeTime() === "2026-12-14T18:00:00Z",
         "A seleção horária deve sobreviver à troca de produto.");
       click({ latlng: { lat: -0.05, lng: -60.02 } });
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -334,29 +544,44 @@
       await [...intervals.values()][0]();
       assert(get("air-map-time-status").textContent.includes("indisponível") &&
         get("air-map-time-status").textContent.includes("último dado carregado") &&
-        select.value === "2026-12-14T18:00:00Z",
+        activeTime() === "2026-12-14T18:00:00Z",
         "Falha na atualização deve preservar a seleção e informar o erro.");
       payloads["./data/cams_analises/hourly-retry.json"] = nextHourly;
       await [...intervals.values()][0]();
       assert(!get("air-map-time-status").textContent.includes("indisponível") &&
-        select.value === "2026-12-14T18:00:00Z",
+        activeTime() === "2026-12-14T18:00:00Z",
         "A atualização horária deve ser tentada novamente após falha.");
       const missingHourly = structuredClone(nextHourly);
       missingHourly.frames = missingHourly.frames.filter((frame) => frame.time_utc !== "2026-12-14T18:00:00Z");
       payloads["./data/cams_analises/hourly-missing-frame.json"] = missingHourly;
       payloads["./data/cams_analises/indice.json"].products.hourly_pm25 = "hourly-missing-frame.json";
       await [...intervals.values()][0]();
-      assert(select.value === "2026-12-14T18:00:00Z" &&
-        get("air-map-time-status").textContent.includes("não está disponível") &&
+      assert(activeTime() === "2026-12-14T18:00:00Z" && timeButton("2026-12-14T18:00:00Z").disabled &&
+        get("air-map-time-status").textContent.includes("indisponível") &&
         popupElement.querySelector(".cams-popup-map-time").textContent.includes("Indisponível"),
         "Horário removido deve permanecer selecionado, com aviso e sem substituição silenciosa.");
       payloads["./data/cams_analises/indice.json"].products.hourly_pm25 = "hourly-next.json";
       await [...intervals.values()][0]();
-      assert(select.value === "2026-12-14T18:00:00Z" &&
+      assert(activeTime() === "2026-12-14T18:00:00Z" && !timeButton("2026-12-14T18:00:00Z").disabled &&
         popupElement.querySelector(".cams-popup-map-time").textContent.includes("1.000,0"),
         "O horário selecionado deve ser restaurado quando voltar a estar disponível.");
-      select.value = "daily";
-      select.dispatchEvent(new Event("change"));
+      const gapHourly = structuredClone(nextHourly);
+      gapHourly.frames = gapHourly.frames.filter((frame) => frame.time_utc !== "2026-12-14T17:00:00Z");
+      payloads["./data/cams_analises/hourly-gap.json"] = gapHourly;
+      payloads["./data/cams_analises/indice.json"].products.hourly_pm25 = "hourly-gap.json";
+      await [...intervals.values()][0]();
+      get("air-time-previous-hours").click();
+      assert(activeTime() === "2026-12-14T17:00:00Z" && timeButton("2026-12-14T17:00:00Z").disabled &&
+        get("air-map-time-status").textContent.includes("indisponível") &&
+        popupElement.querySelector(".cams-popup-map-time").textContent.includes("Indisponível"),
+        "A seta deve mostrar uma hora ausente sem saltá-la ou reutilizar outro quadro.");
+      get("air-time-next-hours").click();
+      assert(activeTime() === "2026-12-14T18:00:00Z" &&
+        popupElement.querySelector(".cams-popup-map-time").textContent.includes("1.000,0"),
+        "A seta deve avançar após a lacuna.");
+      payloads["./data/cams_analises/indice.json"].products.hourly_pm25 = "hourly-next.json";
+      await [...intervals.values()][0]();
+      get("air-time-daily").click();
       assert(get("air-period").textContent.includes("2026-12-13") &&
         popupElement.querySelector(".cams-popup-map-time").hidden,
         "O retorno à média diária deve restaurar período e popup.");
@@ -372,9 +597,34 @@
       payloads["./data/cams_analises/indice.json"].products.pm25 = "pm25-next.json";
       payloads["./data/cams_analises/indice.json"].products.instant = "instant-next.json";
       payloads["./data/cams_analises/indice.json"].last_complete_day = "2026-12-14";
+      dayButton("2026-12-01").click();
       fixedNow += 24 * 3600000;
       const beforeDaily = rectangles.length;
       await [...intervals.values()][0]();
+      await nextFrame();
+      assert(dayButton("2026-12-01").getAttribute("aria-pressed") === "true" &&
+        get("air-period").textContent.includes("2026-12-01") && !dayButton("2026-12-14").disabled,
+        "Atualizações devem manter a data histórica e oferecer o novo dia.");
+      const missingDaily = structuredClone(newDaily);
+      missingDaily.days.find((day) => day.date === "2026-12-01").values.fill(null);
+      payloads["./data/cams_analises/pm25-missing-day.json"] = missingDaily;
+      payloads["./data/cams_analises/indice.json"].products.pm25 = "pm25-missing-day.json";
+      await [...intervals.values()][0]();
+      assert(dayButton("2026-12-01").getAttribute("aria-pressed") === "true" && dayButton("2026-12-01").disabled &&
+        get("air-map-time-status").textContent.includes("indisponível") &&
+        get("air-period").textContent.includes("indisponível"),
+        "Uma data que perdeu os dados deve permanecer identificada como indisponível.");
+      get("air-time-previous-days").click();
+      assert(dayButton("2026-11-30").getAttribute("aria-pressed") === "true",
+        "Deve ser possível recuar de um dia ausente.");
+      get("air-time-next-days").click();
+      assert(dayButton("2026-12-01").getAttribute("aria-pressed") === "true" &&
+        dayButton("2026-12-01").disabled && get("air-map-time-status").textContent.includes("indisponível"),
+        "A seta deve mostrar o dia ausente sem saltá-lo nem substituir seus dados.");
+      payloads["./data/cams_analises/indice.json"].products.pm25 = "pm25-next.json";
+      await [...intervals.values()][0]();
+      assert(!dayButton("2026-12-01").disabled, "A data deve voltar a ficar disponível quando os dados retornarem.");
+      dayButton("2026-12-14").click();
       await nextFrame();
       assert(rectangles.slice(beforeDaily).some((pixel) => pixel.fillColor === "#f87171") &&
         get("air-location-value").textContent.includes("2026-12-14: 75.0 µg/m³") &&
@@ -390,7 +640,42 @@
       await [...intervals.values()][0]();
       assert(!get("air-status").textContent.includes("Não foi possível verificar atualizações"),
         "Uma verificação bem-sucedida deve limpar o aviso anterior.");
+      assert(get("air-adjustment-status").textContent.includes("sem ajuste"),
+        "Dados antigos não devem ser identificados como ajustados.");
       click({ latlng: { lat: -0.05, lng: -60.02 } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const adjustment = { id: "purpleair-global-2026-10-21" };
+      const adjustedDaily = structuredClone(newDaily);
+      adjustedDaily.adjustment = adjustment;
+      adjustedDaily.days.at(-1).values[0] = 126.36;
+      const adjustedInstant = structuredClone(newInstant);
+      adjustedInstant.adjustment = adjustment;
+      const adjustedHourly = structuredClone(nextHourly);
+      adjustedHourly.adjustment = adjustment;
+      payloads["./data/cams_analises/pm25-adjusted.json"] = adjustedDaily;
+      payloads["./data/cams_analises/instant-adjusted.json"] = adjustedInstant;
+      payloads["./data/cams_analises/hourly-adjusted.json"] = adjustedHourly;
+      const nextIndex = payloads["./data/cams_analises/indice.json"];
+      nextIndex.pm25_adjustment = adjustment;
+      nextIndex.products.pm25 = "pm25-adjusted.json";
+      nextIndex.products.instant = "instant-adjusted.json";
+      nextIndex.products.hourly_pm25 = "hourly-adjusted.json";
+      await [...intervals.values()][0]();
+      assert(get("air-adjustment-status").textContent.includes("ajustado globalmente") &&
+        get("air-map-legend-content").textContent.includes("ajustada globalmente") &&
+        get("air-location-value").textContent.includes("126.4"),
+        "A atualização deve identificar e exibir os valores ajustados.");
+      click({ latlng: { lat: -0.05, lng: -60.02 } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert(popupElement.querySelector(".cams-popup-adjustment").textContent.includes("extrapolam a calibração diária"),
+        "O popup deve informar a limitação do ajuste horário.");
+      nextIndex.products.pm25 = "pm25-next.json";
+      await [...intervals.values()][0]();
+      assert(get("air-status").textContent.includes("Não foi possível verificar atualizações") &&
+        get("air-location-value").textContent.includes("126.4"),
+        "Produtos brutos não podem ser identificados como ajustados.");
+      nextIndex.products.pm25 = "pm25-adjusted.json";
+      await [...intervals.values()][0]();
       get("air-product-smoke").click();
       assert(intervals.size === 1, "A verificação deve continuar para o produto de fumaça.");
       const requestCount = requests.length;

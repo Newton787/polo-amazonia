@@ -13,6 +13,7 @@ from netCDF4 import Dataset, date2num
 
 from scripts.process_cams import build
 from scripts.update_cams_hourly import advance_hourly
+from src.cams_metrics import PM25_ADJUSTMENT, adjust_pm25
 
 
 def create_inputs(root, start, cycles, smoke_by_cycle=None, missing=False, precision="f4", hours=24):
@@ -69,7 +70,7 @@ def test_daily_products_windows_and_missing_cells(tmp_path):
     assert index["last_complete_day"] == "2026-01-03"
     assert len(pm25["grid"]["latitudes"]) == 201 and len(pm25["grid"]["longitudes"]) == 175
     assert [day["date"] for day in pm25["days"]] == ["2026-01-01", "2026-01-02", "2026-01-03"]
-    assert pm25["days"][0]["values"][1] == pytest.approx(10, rel=1e-6)
+    assert pm25["days"][0]["values"][1] == pytest.approx(19.53)
     assert smoke["threshold_aod"] == 0.15
     window = smoke["windows"][0]
     assert window["days"] == 3 and window["start"] == "2026-01-01" and window["end"] == "2026-01-03"
@@ -111,7 +112,7 @@ def test_instant_product_excludes_future_forecasts_and_incomplete_day(tmp_path):
     assert instant["time_utc"] == "2026-01-02T18:00:00Z"
     assert instant["cycle_utc"] == "2026-01-02T00:00:00Z"
     assert instant["values"][0] is None
-    assert instant["values"][1] == pytest.approx(10)
+    assert instant["values"][1] == pytest.approx(19.53)
     hourly = load_product(output, index, "hourly_pm25")
     assert hourly["version"] == 2 and len(hourly["frames"]) == 29
     assert hourly["frames"][0]["time_utc"] == "2026-01-01T19:00:00Z"
@@ -122,6 +123,38 @@ def test_instant_product_excludes_future_forecasts_and_incomplete_day(tmp_path):
     assert index["last_complete_day"] == "2026-01-01"
     assert [day["date"] for day in load_product(output, index, "pm25")["days"]] == ["2026-01-01"]
     assert build(inputs, output, as_of=as_of) == index
+
+
+def test_adjustment_preserves_raw_history_and_applies_to_all_pm25_products(tmp_path):
+    inputs, output = tmp_path / "input", tmp_path / "output"
+    create_inputs(inputs, dt.datetime(2026, 1, 1), 3)
+    with Dataset(inputs / "pm2p5" / "data.nc", "a") as ds:
+        ds.variables["pm2p5"][:, :, 0, 0] = 0
+        ds.variables["pm2p5"][:, :, 0, 1] = -9999
+    as_of = dt.datetime(2026, 1, 2, 18, 30, tzinfo=dt.timezone.utc)
+    index = build(inputs, output, as_of=as_of)
+    assert index["pm25_adjustment"] == PM25_ADJUSTMENT
+    for product, values in (
+        ("pm25", load_product(output, index, "pm25")["days"][-1]["values"]),
+        ("instant", load_product(output, index, "instant")["values"]),
+        ("hourly_pm25", load_product(output, index, "hourly_pm25")["frames"][-1]["values"]),
+    ):
+        assert load_product(output, index, product)["adjustment"] == PM25_ADJUSTMENT
+        assert values[:3] == [3.09, None, 19.53]
+    raw = json.loads(gzip.decompress((output / index["hourly_files"][0]).read_bytes()))
+    assert raw["frames"][0]["values"][0] == 0
+    assert raw["frames"][0]["values"][1] is None
+    assert raw["frames"][0]["values"][2] == pytest.approx(10)
+    assert np.isnan(adjust_pm25(np.array([np.nan]))[0])
+    assert adjust_pm25(np.array([-10.0]))[0] == 0
+    assert build(inputs, output, as_of=as_of) == index
+
+    index.pop("pm25_adjustment")
+    (output / "indice.json").write_text(json.dumps(index), encoding="utf-8")
+    with pytest.raises(ValueError, match="processamento CAMS completo"):
+        advance_hourly(output, as_of)
+    migrated = build(inputs, output, as_of=as_of)
+    assert load_product(output, migrated, "instant")["values"][:3] == [3.09, None, 19.53]
 
 
 def test_hourly_update_reuses_forecasts_without_recalculating_daily_products(tmp_path):

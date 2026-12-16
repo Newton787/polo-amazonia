@@ -8,7 +8,7 @@ import { SOUTH_AMERICA_BOUNDS } from "./wind-layer.js?v=4";
 import { initLocationControl } from "./location-control.js?v=1";
 import { initGeoPdfExport } from "./geopdf.js?v=4";
 import { initPriorityAreas, PRIORITY_PERIMETER, PRIORITY_SYMBOL_RADIUS_METERS } from "./priority-areas.js?v=17";
-import { initCamsAirQuality } from "./cams-air-quality.js?v=25";
+import { initCamsAirQuality } from "./cams-air-quality.js?v=33";
 import { renderMapLegend } from "./map-legend.js?v=1";
 import { dailyBackground } from "./card-sparkline.js";
 
@@ -482,8 +482,8 @@ function init() {
       { color: PRIORITY_PERIMETER.color, symbolColor: PRIORITY_PERIMETER.outline, kind: "perimeter",
         label: "Perímetro de atenção", control: { id: "priority-legend-toggle" } },
       ...Array.from({ length: 7 }, (_, index) => ({
-        color: `var(--priority-day-${index + 1})`, label: String(index + 1), kind: "day",
-        fullLabel: `${index + 1}: ${index * 24} a menos de ${(index + 1) * 24} horas antes do foco mais recente da área`,
+        color: `var(--priority-day-${index + 1})`, label: `${index + 1}d`, kind: "day",
+        fullLabel: `${index + 1}d: faixa de ${index * 24} a menos de ${(index + 1) * 24} horas antes do foco mais recente da área`,
       })),
     ],
   });

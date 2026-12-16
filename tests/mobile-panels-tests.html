@@ -195,8 +195,15 @@
         const legendSwatches = [...doc.querySelectorAll("#priority-map-legend .polo-legend__segment--day")];
         const cssColors = legendSwatches.map((swatch) => win.getComputedStyle(swatch).getPropertyValue("--class-color").trim());
         assert(legendSwatches.length === 7 &&
-          cssColors.join(";") === priorityPalette.join(";"),
-        "A legenda deve apresentar as sete cores da referência em ordem de idade.");
+          cssColors.join(";") === priorityPalette.join(";") &&
+          legendSwatches.every((swatch, i) => {
+            const label = swatch.querySelector("strong");
+            const style = win.getComputedStyle(label);
+            return label.textContent === `${i + 1}d` && style.borderRadius === "50%" &&
+              style.width === "30px" && style.height === "30px" &&
+              swatch.getAttribute("aria-label").includes(`${i * 24} a menos de ${(i + 1) * 24} horas`);
+          }),
+        "A legenda deve apresentar as sete faixas de 24 horas com cores e rótulos circulares.");
         const originalStroke = win.CanvasRenderingContext2D.prototype.stroke;
         const priorityStrokeColors = new Set();
         win.CanvasRenderingContext2D.prototype.stroke = function (...args) {

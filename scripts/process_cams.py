@@ -16,7 +16,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.build_cams_layer import parse_utc, utc_text, write_json
 from src.cams_ads import read_ads
-from src.cams_metrics import MANAUS, daily_means
+from src.cams_metrics import MANAUS, PM25_ADJUSTMENT, adjust_pm25, daily_means
 from src.cams_processor import Frame
 
 WINDOWS = (3, 5, 15, 30, 45)
@@ -72,7 +72,8 @@ def store_product(output, prefix, payload):
 def store_instant_product(output, frame, prefix="pm25_instantaneo"):
     return store_product(output, prefix, {
         "version": 1, "unit": "µg/m³", "time_utc": utc_text(frame.time),
-        "cycle_utc": utc_text(frame.cycle), "values": values_json(frame.values[0], 2),
+        "cycle_utc": utc_text(frame.cycle), "adjustment": PM25_ADJUSTMENT,
+        "values": values_json(adjust_pm25(frame.values[0]), 2),
     })
 
 
@@ -85,9 +86,9 @@ def store_hourly_pm25_product(output, frames, prefix="pm25_24h", as_of=None):
               if current - dt.timedelta(hours=23) <= frame.time <= current + dt.timedelta(hours=23)
               and frame.cycle <= as_of]
     return store_product(output, prefix, {
-        "version": 2, "unit": "µg/m³",
+        "version": 2, "unit": "µg/m³", "adjustment": PM25_ADJUSTMENT,
         "frames": [{"time_utc": utc_text(frame.time), "cycle_utc": utc_text(frame.cycle),
-                    "values": values_json(frame.values[0], 2)} for frame in recent],
+                    "values": values_json(adjust_pm25(frame.values[0]), 2)} for frame in recent],
     })
 
 
@@ -203,9 +204,10 @@ def build(input_dir, output, as_of=None):
         "temporal_semantics": "Previsões por horário válido, ciclo disponível mais recente.",
         "last_complete_day": end.isoformat(),
     }
-    pm25 = {**common, "unit": "µg/m³", "method": "Média diária; célula indisponível sem 24 horas válidas.",
+    pm25 = {**common, "unit": "µg/m³", "adjustment": PM25_ADJUSTMENT,
+            "method": "Média diária CAMS ajustada; célula indisponível sem 24 horas válidas.",
             "days": [{"date": day["date"].isoformat(),
-                      "values": values_json(np.where(day["counts"][0] == 24, day["mean"][0], np.nan), 2)}
+                      "values": values_json(adjust_pm25(np.where(day["counts"][0] == 24, day["mean"][0], np.nan)), 2)}
                      for day in complete_days]}
     by_date = {day["date"]: day for day in complete_days}
     shape = complete_days[0]["mean"].shape
@@ -235,7 +237,8 @@ def build(input_dir, output, as_of=None):
     products["instant"] = store_instant_product(output, elapsed_frames[-1])
     products["hourly_pm25"] = store_hourly_pm25_product(output, frames, as_of=as_of)
     index = {"version": 1, "grid": common["grid"], "last_complete_day": end.isoformat(),
-             "retention_days": RETENTION_DAYS, "products": products, "hourly_files": hourly_files}
+             "retention_days": RETENTION_DAYS, "pm25_adjustment": PM25_ADJUSTMENT,
+             "products": products, "hourly_files": hourly_files}
     write_json(output / "indice.json", index)
     if old_index:
         old_names = set(old_index["hourly_files"]) | set(old_index["products"].values())

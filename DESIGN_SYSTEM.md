@@ -44,8 +44,12 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
 
 - Qualidade do ar: a consulta por clique apresenta estado, município,
   coordenadas e histórico diário da célula CAMS mais próxima, como estimativa
-  modelada em Manaus, não medição pontual. A classificação textual usa as
-  faixas em µg/m³: [0, 25), [25, 50), [50, 75), [75, 125) e [125, ∞),
+  modelada em Manaus, não medição pontual.
+  Quando presente nos metadados, identificar o ajuste global de PM2,5 ao
+  PurpleAir no painel, no cartão e na legenda; explicar que sua aplicação
+  horária e à previsão extrapola a calibração diária. Produtos legados sem
+  ajuste devem permanecer identificados como brutos. A classificação textual
+  usa as faixas em µg/m³: [0, 25), [25, 50), [50, 75), [75, 125) e [125, ∞),
   respectivamente Bom, Moderado, Ruim, Muito ruim e Péssimo. O mapa e sua
   legenda usam as mesmas faixas e cores do cartão; cada segmento da legenda
   apresenta o intervalo com limites explícitos. O cartão no mapa mostra a
@@ -57,7 +61,9 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   a referência OMS de 24
   horas corresponde ao percentil 99 anual. O gráfico horário distingue as
   últimas 24 estimativas das previsões disponíveis por linha tracejada e uma
-  marca para o momento atual; lacunas não são interpoladas e previsões não entram
+  marca para o momento atual; o eixo vertical começa em zero, tem máximo mínimo
+  de 150 µg/m³ e cresce conforme os dados. Linhas e pontos usam as cores das
+  faixas indicativas, mudando nos limiares; lacunas não são interpoladas e previsões não entram
   na média. Com a análise ativa e a página visível, mapa e gráfico aberto
   verificam atualizações a cada dez minutos; erros são informados sem apagar os
   dados já mostrados. As coordenadas do clique podem ser
@@ -66,10 +72,19 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   Uma oitava barra hachurada mostra a última previsão instantânea válida de
   hoje em Manaus, quando disponível; a cor é indicativa e não representa uma
   avaliação diária. Informar horário, ausência e distinção da média diária.
-  O seletor do mapa mantém a média diária como padrão e carrega sob demanda os
-  horários disponíveis do CAMS; ao selecionar uma estimativa, o mapa, a legenda
-  e o cartão identificam seu horário e o caráter indicativo da faixa. Horários
-  removidos permanecem identificados como indisponíveis, sem substituição.
+  O seletor inicia na hora atual automática e carrega a série CAMS ao abrir a
+  análise; o mapa e o gráfico avançam a cada hora usando os quadros disponíveis.
+  Os botões de média diária e hora, o seletor de data e a faixa rolável de
+  horários permitem consultar dados anteriores e previsões e retornar à hora
+  atual. Na faixa horária, as setas selecionam a hora anterior ou seguinte, inclusive
+  entre datas; horários ausentes dentro do período são informados sem substituição. Também é
+  possível arrastar com mouse ou toque, sem barra visível. Na média diária, um seletor de mês e ano e cartões roláveis de dias
+  distinguem as datas disponíveis, indisponíveis e selecionadas. Suas setas
+  selecionam dias consecutivos, inclusive entre meses, sem substituir lacunas;
+  a faixa permite arraste sem barra visível. Navegar meses não altera o mapa
+  até escolher um dia. Horários fixos permanecem selecionados. O mapa, a legenda e o cartão
+  identificam o horário e o caráter indicativo da faixa. Horários ausentes
+  permanecem identificados como indisponíveis, sem substituição.
   Os dados CAMS são carregados apenas ao selecionar qualidade do ar; a camada
   é desenhada progressivamente para preservar a navegação no celular.
 - A análise local de anomalias alterna um único painel entre o recorte territorial
@@ -117,7 +132,7 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   envoltório nos mesmos sete dias UTC das estatísticas. Os números 1 a 7
   indicam intervalos de 24 horas anteriores ao foco mais recente da área,
   não dias do calendário; as cores vão do vermelho (1) ao azul (7), com
-  legenda própria. Os aros têm diâmetro ilustrativo de 375 m no mapa
+  legenda própria e rótulos circulares de 1d a 7d. Os aros têm diâmetro ilustrativo de 375 m no mapa
   e mudam de tamanho com o zoom; não representam área queimada. A tabela
   recolhível mostra as contagens por faixa relativa. A camada acompanha a
   visibilidade da análise e falhas no carregamento são informadas no cartão.

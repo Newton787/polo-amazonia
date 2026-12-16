@@ -73,7 +73,7 @@ export function initCamsAirQuality(map, L) {
   let overlay = null;
   let visible = false;
   let product = "pm25";
-  let windowDays = 45;
+  let windowDays = 3;
   let statePolygons = [];
   let stateFeatures = [];
   let municipalityFeatures = [];
@@ -87,6 +87,7 @@ export function initCamsAirQuality(map, L) {
   let selectionId = 0;
   let hourlyRenderId = 0;
   let hourlyRefreshTimer = null;
+  let hourBoundaryTimer = null;
   let activeHourlyPopup = null;
   let refreshInProgress = false;
   let visibilityGeneration = 0;
@@ -94,8 +95,35 @@ export function initCamsAirQuality(map, L) {
   let forecastFrames = [];
   let forecastProduct = null;
   let selectedMapTime = null;
-  let forecastRequested = false;
+  let selectedDailyDate = null;
+  let dailyDates = [];
+  let dailyMonth = null;
+  let automaticMap = true;
+  let timeControlDate = null;
+  let displayedHour = null;
   let forecastRequestId = 0;
+
+  function adjustmentId(payload) {
+    return payload?.adjustment?.id || null;
+  }
+
+  function checkAdjustment(payload, productIndex) {
+    if (adjustmentId(payload) !== (productIndex.pm25_adjustment?.id || null)) {
+      throw new Error("Ajuste de PM2,5 incompatível com o índice CAMS.");
+    }
+  }
+
+  function adjustedPm25() {
+    return Boolean(adjustmentId(pm25));
+  }
+
+  function updateAdjustmentNotice() {
+    const text = adjustedPm25()
+      ? "PM2,5 CAMS ajustado globalmente ao PurpleAir; aplicação horária e previsão extrapolam a calibração diária."
+      : "PM2,5 CAMS sem ajuste aos sensores.";
+    $("air-adjustment-status").textContent = text;
+    if (activeHourlyPopup) activeHourlyPopup.content.querySelector(".cams-popup-adjustment").textContent = text;
+  }
 
   function ringContainsPoint(ring, longitude, latitude) {
     let inside = false;
@@ -249,6 +277,7 @@ export function initCamsAirQuality(map, L) {
     const container = document.createElement("div");
     container.innerHTML = `<div class="cams-popup cams-pm25-popup" tabindex="0" role="region" aria-label="Consulta de PM2,5" data-category="indisponivel" style="--cams-category:var(--text-secondary)">
       <header class="cams-popup-header"><strong>${escapeHtml(municipality)} · ${escapeHtml(state)}</strong><span>Estimativas horárias · Manaus (UTC-4)</span></header>
+      <small class="cams-popup-adjustment"></small>
       <div class="cams-popup-coordinates"><span>Coordenadas do clique</span><div><strong>${latitude.toFixed(4)}°, ${longitude.toFixed(4)}°</strong><button type="button" class="cams-popup-copy" aria-label="Copiar coordenadas do clique" title="Copiar coordenadas do clique">⧉</button></div><span class="cams-popup-copy-status" role="status" aria-live="polite"></span></div>
       <div class="cams-popup-map-time" hidden></div>
       <div class="cams-popup-reading"><span>PM2,5 modelado · média das últimas 12 horas</span><div><b class="cams-hourly-mean">Carregando…</b><span class="cams-popup-category">Indisponível</span></div><small class="cams-hourly-status" role="status">Carregando estimativas horárias…</small></div>
@@ -320,6 +349,7 @@ export function initCamsAirQuality(map, L) {
         const response = await fetch(`./data/cams_analises/${encodeURIComponent(index.products.hourly_pm25)}`, { cache: "no-store" });
         if (!response.ok) throw new Error(`Série horária indisponível (${response.status}).`);
         const payload = await response.json();
+        checkAdjustment(payload, index);
         const length = index.grid.latitudes.length * index.grid.longitudes.length;
         const utcHour = /^\d{4}-\d{2}-\d{2}T\d{2}:00:00Z$/;
         if (![1, 2].includes(payload.version) || payload.unit !== "µg/m³" ||
@@ -354,30 +384,204 @@ export function initCamsAirQuality(map, L) {
     return `${part.day}/${part.month}/${part.year} ${part.hour}:${part.minute}`;
   }
 
+  function mapTime() {
+    return automaticMap ? new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString().replace(".000Z", "Z") : selectedMapTime;
+  }
+
   function selectedForecast() {
-    return forecastFrames.find((frame) => frame.time_utc === selectedMapTime &&
+    return forecastFrames.find((frame) => frame.time_utc === mapTime() &&
       Date.parse(frame.cycle_utc) <= Date.now() &&
       frame.values.some((value) => Number.isFinite(value))) || null;
+  }
+
+  function selectedDaily() {
+    const date = selectedDailyDate || dailyDates[dailyDates.length - 1];
+    return pm25?.days?.find((day) => day.date === date && dailyDates.includes(date)) || null;
+  }
+
+  function adjacentDay(date, direction) {
+    return new Date(Date.parse(`${date}T00:00:00Z`) + direction * 86400000).toISOString().slice(0, 10);
+  }
+
+  function renderDailyOptions(center = false) {
+    const months = [...new Set([...dailyDates.map((date) => date.slice(0, 7)),
+      ...(selectedDailyDate ? [selectedDailyDate.slice(0, 7)] : []),
+      ...(dailyMonth ? [dailyMonth] : [])])].sort();
+    const select = $("air-time-daily-month");
+    select.replaceChildren(...months.map((month) => new Option(
+      new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" })
+        .format(new Date(`${month}-01T00:00:00Z`)), month)));
+    select.disabled = !months.length;
+    select.value = dailyMonth || "";
+    const monthIndex = months.indexOf(dailyMonth);
+    $("air-time-previous-month").disabled = monthIndex <= 0;
+    $("air-time-next-month").disabled = monthIndex < 0 || monthIndex >= months.length - 1;
+    const selected = selectedDailyDate || dailyDates[dailyDates.length - 1];
+    $("air-time-previous-days").disabled = !selected || !dailyDates.length ||
+      adjacentDay(selected, -1) < dailyDates[0];
+    $("air-time-next-days").disabled = !selected || !dailyDates.length ||
+      adjacentDay(selected, 1) > dailyDates[dailyDates.length - 1];
+    const strip = $("air-time-days");
+    const previousScroll = strip.scrollLeft;
+    const focused = document.activeElement?.dataset?.airDay;
+    strip.replaceChildren();
+    if (dailyMonth) {
+      const [year, month] = dailyMonth.split("-").map(Number);
+      const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      for (let day = 1; day <= daysInMonth; day += 1) {
+        const date = `${dailyMonth}-${String(day).padStart(2, "0")}`;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "air-time-hour";
+        button.dataset.airDay = date;
+        button.disabled = !dailyDates.includes(date);
+        button.classList.toggle("active", date === selected);
+        button.setAttribute("aria-pressed", String(date === selected));
+        button.setAttribute("aria-label", `${String(day).padStart(2, "0")}/${dailyMonth.slice(5, 7)}/${year} · ${button.disabled ? "indisponível" : "média diária disponível"}`);
+        const label = document.createElement("span");
+        label.textContent = String(day).padStart(2, "0");
+        const note = document.createElement("small");
+        note.textContent = button.disabled ? "Sem dados"
+          : date === dailyDates[dailyDates.length - 1] ? "Recente"
+            : new Intl.DateTimeFormat("pt-BR", { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+        button.append(label, note);
+        strip.appendChild(button);
+      }
+    }
+    strip.scrollLeft = previousScroll;
+    const focusedButton = focused && [...strip.children].find((button) => button.dataset.airDay === focused);
+    if (focusedButton && !focusedButton.disabled) focusedButton.focus({ preventScroll: true });
+    if (center) requestAnimationFrame(() => {
+      const target = strip.querySelector(".air-time-hour.active") || strip.querySelector(".air-time-hour:not(:disabled)");
+      if (target) strip.scrollLeft = target.offsetLeft - strip.offsetLeft - (strip.clientWidth - target.clientWidth) / 2;
+    });
+  }
+
+  function updateDailyOptions() {
+    const previousLatest = dailyDates[dailyDates.length - 1];
+    dailyDates = [...new Set((pm25?.days || [])
+      .filter((day) => day.date && Array.isArray(day.values) &&
+        day.values.some((value) => Number.isFinite(value) && value >= 0))
+      .map((day) => day.date))].sort();
+    if (!dailyMonth || (!selectedDailyDate && dailyMonth === previousLatest?.slice(0, 7))) {
+      dailyMonth = (selectedDailyDate || dailyDates[dailyDates.length - 1])?.slice(0, 7) || null;
+    }
+    renderDailyOptions(true);
+  }
+
+  function updateMapTimeStatus() {
+    const time = mapTime();
+    const day = selectedDaily();
+    $("air-map-time-status").textContent = time && !selectedForecast()
+      ? `Estimativa CAMS indisponível para ${forecastLabel(time)} (Manaus); não há substituição por outro horário.`
+      : time ? `${forecastLabel(time)} · ${automaticMap ? "hora atual automática" : "horário selecionado"}. Estimativa modelada; cor indicativa, não é classificação diária.`
+        : day ? `Média diária de ${day.date} (Manaus). Estimativa modelada; valores ausentes permanecem indisponíveis.`
+          : `Média diária${selectedDailyDate ? ` de ${selectedDailyDate}` : ""} indisponível.`;
   }
 
   function updatePopupMapTime() {
     if (!activeHourlyPopup) return;
     const { content, cell, popup } = activeHourlyPopup;
     const element = content.querySelector(".cams-popup-map-time");
-    element.hidden = !selectedMapTime;
-    if (selectedMapTime) {
+    const time = mapTime();
+    element.hidden = !time && !selectedDailyDate;
+    if (time) {
       const frame = selectedForecast();
       const value = frame?.values[cell.index];
       const valid = Number.isFinite(value) && value >= 0;
       const reading = valid ? `${value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} µg/m³ · ${classifyPm25(value)} (faixa indicativa)` : "Indisponível";
-      element.textContent = `Mapa · estimativa modelada ${forecastLabel(selectedMapTime)} (Manaus): ${reading}. Não é média diária.`;
+      element.textContent = `Mapa · estimativa modelada ${forecastLabel(time)} (Manaus): ${reading}. Não é média diária.`;
+    } else if (selectedDailyDate) {
+      const value = selectedDaily()?.values?.[cell.index];
+      const reading = Number.isFinite(value) && value >= 0
+        ? `${value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} µg/m³ · ${classifyPm25(value)}`
+        : "Indisponível";
+      element.textContent = `Mapa · média diária modelada ${selectedDailyDate} (Manaus): ${reading}.`;
     }
     popup.update();
   }
 
-  async function loadForecastOptions(selectFirst = false) {
+  function availableForecasts() {
+    const now = Date.now();
+    return forecastFrames.filter((frame) =>
+      Date.parse(frame.cycle_utc) <= now && frame.values.some((value) => Number.isFinite(value)));
+  }
+
+  function updateForecastOptions(center = false) {
+    const time = mapTime();
+    const hourly = Boolean(time);
+    const currentHour = Math.floor(Date.now() / 3600000) * 3600000;
+    const currentTime = new Date(currentHour).toISOString().replace(".000Z", "Z");
+    const currentDate = manausDate(new Date(currentHour));
+    if (automaticMap || !timeControlDate) timeControlDate = time ? manausDate(new Date(time)) : currentDate;
+    for (const [id, active] of [["air-time-daily", !hourly], ["air-time-hourly", hourly]]) {
+      $(id).classList.toggle("active", active);
+      $(id).setAttribute("aria-pressed", String(active));
+    }
+    $("air-time-daily-controls").hidden = hourly;
+    $("air-time-hourly-controls").hidden = !hourly;
+    $("air-time-now").hidden = automaticMap || !hourly;
+    const frames = availableForecasts();
+    const frameTimes = frames.map((frame) => Date.parse(frame.time_utc));
+    const selectedTime = time ? Date.parse(time) : NaN;
+    $("air-time-previous-hours").disabled = !frameTimes.length || !Number.isFinite(selectedTime) ||
+      selectedTime - 3600000 < Math.min(...frameTimes);
+    $("air-time-next-hours").disabled = !frameTimes.length || !Number.isFinite(selectedTime) ||
+      selectedTime + 3600000 > Math.max(...frameTimes);
+    const dates = [...new Set([currentDate, timeControlDate, ...frames.map((frame) => manausDate(new Date(frame.time_utc)))])].sort();
+    const select = $("air-time-date");
+    select.replaceChildren(...dates.map((date) => {
+      const [year, month, day] = date.split("-");
+      return new Option(`${day}/${month}/${year}`, date);
+    }));
+    select.value = timeControlDate;
+    const dateIndex = dates.indexOf(timeControlDate);
+    $("air-time-previous-date").disabled = dateIndex <= 0;
+    $("air-time-next-date").disabled = dateIndex >= dates.length - 1;
+    const relevant = frames.filter((frame) => manausDate(new Date(frame.time_utc)) === timeControlDate);
+    const times = relevant.map((frame) => Date.parse(frame.time_utc));
+    if (time && manausDate(new Date(time)) === timeControlDate) times.push(Date.parse(time));
+    if (timeControlDate === currentDate) times.push(currentHour);
+    const byTime = new Set(relevant.map((frame) => frame.time_utc));
+    const strip = $("air-time-hours");
+    const previousScroll = strip.scrollLeft;
+    const focused = document.activeElement?.dataset?.airTime;
+    strip.replaceChildren();
+    if (times.length) {
+      for (let instant = Math.min(...times); instant <= Math.max(...times); instant += 3600000) {
+        const stamp = new Date(instant).toISOString().replace(".000Z", "Z");
+        const part = manausParts(new Date(instant));
+        const kind = instant === currentHour ? "Atual" : instant > currentHour ? "Prev." : "Pass.";
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "air-time-hour";
+        button.dataset.airTime = stamp;
+        button.disabled = !byTime.has(stamp);
+        const active = time === stamp;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+        button.setAttribute("aria-label", `${forecastLabel(stamp)} em Manaus · ${kind}${button.disabled ? " · indisponível" : ""}`);
+        const label = document.createElement("span");
+        label.textContent = `${part.hour}:${part.minute}`;
+        const note = document.createElement("small");
+        note.textContent = button.disabled ? "Sem dados" : kind;
+        button.append(label, note);
+        strip.appendChild(button);
+      }
+    }
+    strip.scrollLeft = previousScroll;
+    const focusedButton = focused && [...strip.children].find((button) => button.dataset.airTime === focused);
+    if (focusedButton && !focusedButton.disabled) focusedButton.focus({ preventScroll: true });
+    if (center && hourly) {
+      requestAnimationFrame(() => {
+        const selected = strip.querySelector(".air-time-hour.active");
+        if (selected) strip.scrollLeft = selected.offsetLeft - strip.offsetLeft - (strip.clientWidth - selected.clientWidth) / 2;
+      });
+    }
+  }
+
+  async function loadForecastOptions() {
     const requestId = ++forecastRequestId;
-    const select = $("air-map-time");
     const status = $("air-map-time-status");
     const productName = index.products.hourly_pm25;
     status.textContent = "Carregando horários CAMS…";
@@ -386,34 +590,16 @@ export function initCamsAirQuality(map, L) {
       if (requestId !== forecastRequestId || !visible) return;
       forecastFrames = hourly.frames;
       forecastProduct = productName;
-      const now = Date.now();
-      const currentHour = Math.floor(now / 3600000) * 3600000;
-      const frames = hourly.frames.filter((frame) => Date.parse(frame.time_utc) >= currentHour &&
-        Date.parse(frame.cycle_utc) <= now && frame.values.some((value) => Number.isFinite(value)));
-      select.replaceChildren(new Option("Média diária", "daily"));
-      for (const frame of frames) {
-        const label = Date.parse(frame.time_utc) <= now ? "Estimativa" : "Previsão";
-        select.add(new Option(`${label} · ${forecastLabel(frame.time_utc)}`, frame.time_utc));
-      }
-      if (selectFirst) selectedMapTime = frames[0]?.time_utc || null;
-      if (selectedMapTime && !frames.some((frame) => frame.time_utc === selectedMapTime)) {
-        const selected = selectedForecast();
-        const option = new Option(`${selected ? "Estimativa" : "Indisponível"} · ${forecastLabel(selectedMapTime)}`, selectedMapTime);
-        select.add(option);
-      }
-      if (!frames.length) select.add(new Option("Recarregar previsão horária", "load"));
-      select.value = selectedMapTime || "daily";
-      status.textContent = selectedMapTime && !selectedForecast()
-        ? "O horário selecionado não está disponível na atualização atual."
-        : frames.length ? "Estimativas modeladas; a cor horária é indicativa, não uma classificação diária."
-          : "Previsão horária futura indisponível neste ciclo.";
+      $("air-time-retry").hidden = true;
+      updateForecastOptions(true);
+      updateMapTimeStatus();
       if (product === "pm25") setProduct(product);
       updatePopupMapTime();
     } catch (error) {
       if (requestId !== forecastRequestId || !visible) return;
       console.error("Não foi possível carregar a previsão para o mapa.", error);
-      status.textContent = `Previsão horária indisponível. ${selectedMapTime ? "Exibindo o último dado carregado. " : ""}${error.message}`;
-      select.value = selectedMapTime || "daily";
+      status.textContent = `Previsão horária indisponível. ${selectedForecast() ? "Exibindo o último dado carregado. " : ""}${error.message}`;
+      $("air-time-retry").hidden = false;
     }
   }
 
@@ -451,9 +637,15 @@ export function initCamsAirQuality(map, L) {
         const part = manausParts(new Date(point.time));
         return `${part.day}/${part.month} ${part.hour}:${part.minute}`;
       });
-      const maximum = Math.max(25, Math.ceil(Math.max(0, ...allValues) / 25) * 25);
+      const maximum = Math.max(150, Math.ceil(Math.max(0, ...allValues) / 25) * 25);
       const x = (i) => 30 + i * 270 / 46;
       const y = (value) => 80 - value / maximum * 65;
+      const gradientId = `cams-hourly-scale-${currentSelection}-${render}`;
+      const stops = PM25_CATEGORIES.map((band, i) => {
+        const lower = i ? PM25_CATEGORIES[i - 1].max : 0;
+        const upper = Math.min(band.max, maximum);
+        return `<stop offset="${100 * lower / maximum}%" stop-color="${band.color}"></stop><stop offset="${100 * upper / maximum}%" stop-color="${band.color}"></stop>`;
+      }).join("");
       let path = "", forecast = "";
       let connected = false, forecastConnected = false;
       const dots = [], forecastDots = [];
@@ -479,7 +671,7 @@ export function initCamsAirQuality(map, L) {
         `<tr><td>${labels[i]}</td><td>${i <= 23 ? "Passado / hora atual" : "Previsão"}</td><td>${point.value === null ? "Indisponível" : format(point.value)}</td></tr>`).join("");
       const nowX = x(23 + (now - end) / 3600000);
       const lastAvailable = [...hourly.frames].reverse().find((frame) =>
-        Date.parse(frame.time_utc) <= now && Number.isFinite(frame.values[cell.index]));
+        Date.parse(frame.time_utc) <= now && Date.parse(frame.cycle_utc) <= now && Number.isFinite(frame.values[cell.index]));
       const lastInstant = instant && Date.parse(instant.time_utc) <= now && Number.isFinite(instant.values[cell.index]) ? instant : null;
       const last = lastInstant && (!lastAvailable || Date.parse(lastInstant.time_utc) > Date.parse(lastAvailable.time_utc))
         ? lastInstant : lastAvailable;
@@ -488,13 +680,14 @@ export function initCamsAirQuality(map, L) {
         ? `Última estimativa disponível: ${lastTime.day}/${lastTime.month} ${lastTime.hour}:${lastTime.minute} (Manaus).`
         : "Sem estimativa anterior disponível para esta célula.";
       chart.innerHTML = `<svg class="cams-hourly-svg" viewBox="0 0 310 105" role="img" aria-label="Estimativas modeladas de PM2,5 nas últimas 24 horas e previsões futuras; linha pontilhada marca agora, valores e lacunas na tabela abaixo">
+        <defs><linearGradient id="${gradientId}" gradientUnits="userSpaceOnUse" x1="0" y1="80" x2="0" y2="15">${stops}</linearGradient></defs>
         <path class="cams-hourly-grid" d="M30 15H300 M30 47.5H300 M30 80H300"></path>
         <text x="26" y="18" text-anchor="end">${maximum}</text><text x="26" y="83" text-anchor="end">0</text>
-        <path class="cams-hourly-line" d="${path}"></path><path class="cams-hourly-forecast" d="${forecast}"></path><g class="cams-hourly-dots">${dots.join("")}</g><g class="cams-hourly-forecast-dots">${forecastDots.join("")}</g>
+        <path class="cams-hourly-line" style="stroke:url(#${gradientId})" d="${path}"></path><path class="cams-hourly-forecast" style="stroke:url(#${gradientId})" d="${forecast}"></path><g class="cams-hourly-dots" style="fill:url(#${gradientId})">${dots.join("")}</g><g class="cams-hourly-forecast-dots" style="stroke:url(#${gradientId})">${forecastDots.join("")}</g>
         <line class="cams-hourly-now" x1="${nowX.toFixed(1)}" y1="12" x2="${nowX.toFixed(1)}" y2="83"></line>
         <text x="${(nowX + 3).toFixed(1)}" y="11">Agora</text>
         <text x="30" y="99">${labels[0]}</text><text x="300" y="99" text-anchor="end">${labels[46]}</text>
-      </svg><small>Modelo CAMS · linha contínua: passado; tracejada: previsão. Horário de Manaus (UTC-4); não são medições.</small>
+      </svg><small>Modelo CAMS · linha contínua: passado; tracejada: previsão. As cores indicam faixas de PM2,5, não classificação diária. Horário de Manaus (UTC-4); não são medições.</small>
       <small>${availability} ${futureAvailable ? "" : "Previsão futura indisponível neste ciclo."}</small>
       <details class="trend-details"><summary>Ver valores horários</summary><table><caption>PM2,5 modelado (µg/m³)</caption><thead><tr><th>Hora em Manaus</th><th>Período</th><th>PM2,5</th></tr></thead><tbody>${rows}</tbody></table></details>`;
       popup.update();
@@ -515,8 +708,44 @@ export function initCamsAirQuality(map, L) {
     activeHourlyPopup = null;
   }
 
+  function advanceClock() {
+    if (!visible || !loaded || document.hidden) return;
+    const hour = Math.floor(Date.now() / 3600000);
+    if (displayedHour !== hour) {
+      displayedHour = hour;
+      updateForecastOptions(automaticMap);
+      if (automaticMap) {
+        updateMapTimeStatus();
+        if (product === "pm25") setProduct(product);
+        updatePopupMapTime();
+      }
+    }
+    const active = activeHourlyPopup;
+    if (active && active.hour !== hour) {
+      const productName = index.products.hourly_pm25;
+      renderHourlyPopup(active.content, active.cell, active.selection, active.popup).then((rendered) => {
+        if (rendered && activeHourlyPopup === active) {
+          active.hour = hour;
+          active.renderedProduct = productName;
+        }
+      });
+    }
+  }
+
+  function scheduleHourBoundary() {
+    if (hourBoundaryTimer !== null) clearTimeout(hourBoundaryTimer);
+    const delay = 3600000 - Date.now() % 3600000 + 50;
+    hourBoundaryTimer = setTimeout(() => {
+      hourBoundaryTimer = null;
+      advanceClock();
+      scheduleHourBoundary();
+    }, delay);
+  }
+
   async function refreshCams() {
-    if (!visible || !loaded || document.hidden || refreshInProgress) return;
+    if (!visible || !loaded || document.hidden) return;
+    advanceClock();
+    if (refreshInProgress) return;
     refreshInProgress = true;
     const generation = visibilityGeneration;
     try {
@@ -538,6 +767,7 @@ export function initCamsAirQuality(map, L) {
         const productResponse = await fetch(`./data/cams_analises/${encodeURIComponent(next.products[key])}`, { cache: "no-store" });
         if (!productResponse.ok) throw new Error(`Produto CAMS ${key} indisponível (${productResponse.status}).`);
         const payload = await productResponse.json();
+        if (key === "pm25" || key === "instant") checkAdjustment(payload, next);
         const length = index.grid.latitudes.length * index.grid.longitudes.length;
         if (key === "pm25" && (!Array.isArray(payload.days) || !payload.days.length ||
             payload.days.some((day) => !day.date || !Array.isArray(day.values) || day.values.length !== length))) {
@@ -556,12 +786,30 @@ export function initCamsAirQuality(map, L) {
         return [key, payload];
       }));
       if (!visible || generation !== visibilityGeneration) return;
+      if (!changed.includes("pm25")) checkAdjustment(pm25, next);
+      if (instant && !changed.includes("instant")) checkAdjustment(instant, next);
+      if ((index.pm25_adjustment?.id || null) !== (next.pm25_adjustment?.id || null)) {
+        forecastRequestId++;
+        forecastFrames = [];
+        forecastProduct = null;
+        hourlyPromise = null;
+        selectionId++;
+        hourlyRenderId++;
+        stopHourlyRefresh();
+        map.closePopup();
+      }
       for (const [key, payload] of replacements) {
-        if (key === "pm25") pm25 = payload;
+        if (key === "pm25") {
+          pm25 = payload;
+          updateDailyOptions();
+          if (!mapTime()) updateMapTimeStatus();
+        }
         if (key === "smoke") smoke = payload;
         if (key === "instant") { instant = payload; instantError = ""; }
         index.products[key] = next.products[key];
       }
+      index.pm25_adjustment = next.pm25_adjustment;
+      updateAdjustmentNotice();
       if (changed.length) {
         index.last_complete_day = next.last_complete_day;
         readyStatus = statePolygons.length
@@ -569,6 +817,7 @@ export function initCamsAirQuality(map, L) {
           : "Limites estaduais indisponíveis. A máscara fixa impede a exibição das células até a leitura dos nove estados.";
         if (changed.includes(product)) setProduct(product);
         if (lastSelection) showLocationDetail(...lastSelection);
+        if (changed.includes("pm25")) updatePopupMapTime();
       }
       const active = activeHourlyPopup;
       const hourlyChanged = next.products.hourly_pm25 !== index.products.hourly_pm25;
@@ -576,7 +825,7 @@ export function initCamsAirQuality(map, L) {
         index.products.hourly_pm25 = next.products.hourly_pm25;
         hourlyPromise = null;
       }
-      if (forecastRequested && (hourlyChanged || forecastProduct !== index.products.hourly_pm25)) {
+      if (hourlyChanged || forecastProduct !== index.products.hourly_pm25) {
         await loadForecastOptions();
         if (!visible || generation !== visibilityGeneration) return;
       }
@@ -619,7 +868,7 @@ export function initCamsAirQuality(map, L) {
     let values;
     let label;
     if (product === "pm25") {
-      values = pm25?.days?.[pm25.days.length - 1]?.values;
+      values = mapTime() ? pm25?.days?.[pm25.days.length - 1]?.values : selectedDaily()?.values;
       label = "PM2,5";
     } else {
       values = smoke?.windows?.find((item) => item.days === windowDays)?.frequency_percent;
@@ -659,6 +908,7 @@ export function initCamsAirQuality(map, L) {
       const active = { content, cell, selection: currentSelection, popup, hour: null, renderedProduct: null };
       activeHourlyPopup = active;
       popup.on("remove", () => { if (activeHourlyPopup === active) stopHourlyRefresh(); });
+      updateAdjustmentNotice();
       updatePopupMapTime();
       renderHourlyPopup(content, cell, currentSelection, popup);
       refreshCams();
@@ -734,10 +984,10 @@ export function initCamsAirQuality(map, L) {
     if (!legend) return;
     if (product === "pm25") {
       renderMapLegend(legend, {
-        title: "QUALIDADE DO AR", subtitle: "PM2,5 (µg/m³) · CAMS",
-        description: selectedMapTime
-          ? `Estimativa horária CAMS para ${forecastLabel(selectedMapTime)} (Manaus); cores indicativas, não classificação diária nem medição no ponto.`
-          : "Concentração média diária de PM2,5 (µg/m³) · estimativa CAMS Global. Grade modelada de 0,4° (~40 km), não é medição no ponto. Dias incompletos e valores indisponíveis não são zero.",
+        title: "QUALIDADE DO AR", subtitle: `PM2,5 (µg/m³) · CAMS${adjustedPm25() ? " ajustado" : ""}`,
+        description: mapTime()
+          ? `Estimativa horária CAMS${adjustedPm25() ? " ajustada globalmente (extrapolação de calibração diária)" : ""} para ${forecastLabel(mapTime())} (Manaus); cores indicativas, não classificação diária nem medição no ponto.`
+          : `Concentração média diária de PM2,5 (µg/m³) · estimativa CAMS Global${adjustedPm25() ? " ajustada globalmente ao PurpleAir" : ""}. Grade modelada de 0,4° (~40 km), não é medição no ponto. Dias incompletos e valores indisponíveis não são zero.`,
         scaleLabel: "Níveis de PM2,5 em µg/m³", uniform: true,
         classes: PM25_CATEGORIES.map((category) => ({
           label: category.label, secondary: category.range, color: category.color,
@@ -771,9 +1021,11 @@ export function initCamsAirQuality(map, L) {
     $("air-map-time-section").hidden = product !== "pm25";
     updateLegend();
     if (product === "pm25") {
-      const day = pm25?.days?.[pm25.days.length - 1];
-      $("air-period").textContent = selectedMapTime ? `${forecastLabel(selectedMapTime)} · Manaus` : day ? `${day.date} · Manaus` : "Carregando…";
-      renderCanvas(selectedMapTime ? selectedForecast()?.values : day?.values);
+      const day = selectedDaily();
+      const time = mapTime();
+      $("air-period").textContent = time ? `${forecastLabel(time)} · Manaus`
+        : day ? `${day.date} · Manaus` : selectedDailyDate ? `${selectedDailyDate} · indisponível` : "Média indisponível";
+      renderCanvas(time ? selectedForecast()?.values : day?.values);
     } else {
       const window = smoke?.windows?.find((item) => item.days === windowDays);
       const end = window?.end || pm25?.days?.[pm25.days.length - 1]?.date;
@@ -829,12 +1081,15 @@ export function initCamsAirQuality(map, L) {
       ]);
       if (!pm25Response.ok || !smokeResponse.ok) throw new Error("Produtos CAMS indisponíveis.");
       pm25 = await pm25Response.json();
+      checkAdjustment(pm25, index);
+      updateDailyOptions();
       smoke = await smokeResponse.json();
       if (index.products.instant) {
         try {
           const response = await fetch(`./data/cams_analises/${encodeURIComponent(index.products.instant)}`, { cache: "no-store" });
           if (!response.ok) throw new Error(`Produto instantâneo indisponível (${response.status}).`);
           const payload = await response.json();
+          checkAdjustment(payload, index);
           const time = Date.parse(payload.time_utc);
           const cycle = Date.parse(payload.cycle_utc);
           const utcTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
@@ -859,8 +1114,11 @@ export function initCamsAirQuality(map, L) {
         : "Limites estaduais indisponíveis. A máscara fixa impede a exibição das células até a leitura dos nove estados.";
       $("air-status").textContent = readyStatus;
       loaded = true;
-      $("air-map-time").disabled = false;
+      updateAdjustmentNotice();
+      $("air-time-controls").disabled = false;
+      updateForecastOptions(true);
       setProduct(product);
+      if (visible) loadForecastOptions();
     } catch (error) {
       $("air-status").textContent = "Não foi possível carregar os produtos CAMS locais.";
       $("air-status").classList.add("error");
@@ -870,20 +1128,148 @@ export function initCamsAirQuality(map, L) {
 
   $("air-product-pm25").addEventListener("click", () => setProduct("pm25"));
   $("air-product-smoke").addEventListener("click", () => setProduct("smoke"));
-  $("air-map-time").addEventListener("change", (event) => {
-    const value = event.target.value;
-    if (value === "load") {
-      forecastRequested = true;
-      loadForecastOptions(true);
-      return;
-    }
-    forecastRequestId++;
-    selectedMapTime = value === "daily" ? null : value;
-    if (!selectedMapTime && forecastProduct) {
-      $("air-map-time-status").textContent = "Média diária selecionada. Os horários são estimativas modeladas.";
-    }
+  function chooseMapTime(value) {
+    const now = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString().replace(".000Z", "Z");
+    automaticMap = value === "auto" || value === now;
+    selectedMapTime = value === "daily" || automaticMap ? null : value;
+    const selected = mapTime();
+    timeControlDate = selected ? manausDate(new Date(selected)) : null;
+    displayedHour = Math.floor(Date.now() / 3600000);
+    updateForecastOptions(true);
+    updateMapTimeStatus();
     setProduct(product);
     updatePopupMapTime();
+    if (automaticMap && forecastProduct !== index?.products.hourly_pm25) loadForecastOptions();
+  }
+  $("air-time-daily").addEventListener("click", () => {
+    chooseMapTime("daily");
+    renderDailyOptions(true);
+  });
+  function chooseDailyDate(date) {
+    selectedDailyDate = date === dailyDates[dailyDates.length - 1] ? null : date;
+    dailyMonth = date.slice(0, 7);
+    renderDailyOptions(true);
+    updateMapTimeStatus();
+    setProduct(product);
+    updatePopupMapTime();
+  }
+  $("air-time-days").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-air-day]");
+    if (!button || button.disabled) return;
+    chooseDailyDate(button.dataset.airDay);
+  });
+  $("air-time-daily-month").addEventListener("change", (event) => {
+    dailyMonth = event.target.value;
+    renderDailyOptions(true);
+  });
+  for (const [id, direction] of [["air-time-previous-month", -1], ["air-time-next-month", 1]]) {
+    $(id).addEventListener("click", () => {
+      const select = $("air-time-daily-month");
+      select.selectedIndex += direction;
+      select.dispatchEvent(new Event("change"));
+    });
+  }
+  $("air-time-hourly").addEventListener("click", () => chooseMapTime("auto"));
+  $("air-time-now").addEventListener("click", () => chooseMapTime("auto"));
+  $("air-time-retry").addEventListener("click", loadForecastOptions);
+  function enableStripDragging(strip) {
+    let drag = null;
+    let suppressClick = false;
+    function clearDrag() {
+      drag = null;
+      strip.classList.remove("is-dragging");
+    }
+    strip.addEventListener("pointerdown", (event) => {
+      if (event.pointerType !== "mouse" || !event.isPrimary || event.button !== 0) return;
+      drag = { id: event.pointerId, x: event.clientX, scroll: strip.scrollLeft, dragging: false };
+    });
+    window.addEventListener("pointermove", (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      if (!(event.buttons & 1)) {
+        clearDrag();
+        return;
+      }
+      const distance = event.clientX - drag.x;
+      if (!drag.dragging && Math.abs(distance) >= 6) {
+        drag.dragging = true;
+        strip.setPointerCapture(event.pointerId);
+        strip.classList.add("is-dragging");
+      }
+      if (drag.dragging) {
+        event.preventDefault();
+        strip.scrollLeft = drag.scroll - distance;
+      }
+    });
+    for (const type of ["pointerup", "pointercancel"]) {
+      window.addEventListener(type, (event) => {
+        if (!drag || event.pointerId !== drag.id) return;
+        if (drag.dragging && type === "pointerup") {
+          suppressClick = true;
+          setTimeout(() => { suppressClick = false; }, 0);
+        }
+        clearDrag();
+      });
+    }
+    strip.addEventListener("lostpointercapture", (event) => {
+      if (drag?.id === event.pointerId) clearDrag();
+    });
+    window.addEventListener("blur", clearDrag);
+    strip.addEventListener("dragstart", (event) => event.preventDefault());
+    strip.addEventListener("click", (event) => {
+      if (suppressClick && event.detail !== 0) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  }
+  const hourStrip = $("air-time-hours");
+  enableStripDragging(hourStrip);
+  enableStripDragging($("air-time-days"));
+  hourStrip.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-air-time]");
+    if (button && !button.disabled) chooseMapTime(button.dataset.airTime);
+  });
+  $("air-time-date").addEventListener("change", (event) => {
+    const date = event.target.value;
+    const frames = availableForecasts().filter((frame) => manausDate(new Date(frame.time_utc)) === date);
+    const current = mapTime();
+    const targetHour = current ? Number(manausParts(new Date(current)).hour) : 0;
+    if (frames.length) {
+      frames.sort((a, b) => Math.abs(Number(manausParts(new Date(a.time_utc)).hour) - targetHour) -
+        Math.abs(Number(manausParts(new Date(b.time_utc)).hour) - targetHour));
+      chooseMapTime(frames[0].time_utc);
+    } else if (date === manausDate(new Date())) {
+      chooseMapTime("auto");
+    } else {
+      timeControlDate = date;
+      updateForecastOptions();
+      updateMapTimeStatus();
+    }
+  });
+  for (const [id, direction] of [["air-time-previous-date", -1], ["air-time-next-date", 1]]) {
+    $(id).addEventListener("click", () => {
+      const select = $("air-time-date");
+      select.selectedIndex += direction;
+      select.dispatchEvent(new Event("change"));
+    });
+  }
+  for (const [id, direction] of [["air-time-previous-hours", -1], ["air-time-next-hours", 1]]) {
+    $(id).addEventListener("click", () => {
+      const time = mapTime();
+      if (time) chooseMapTime(new Date(Date.parse(time) + direction * 3600000).toISOString().replace(".000Z", "Z"));
+    });
+  }
+  for (const [id, direction] of [["air-time-previous-days", -1], ["air-time-next-days", 1]]) {
+    $(id).addEventListener("click", () => {
+      const selected = selectedDailyDate || dailyDates[dailyDates.length - 1];
+      if (selected) chooseDailyDate(adjacentDay(selected, direction));
+    });
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (visible && !document.hidden) {
+      advanceClock();
+      refreshCams();
+    }
   });
   for (const button of document.querySelectorAll("[data-air-window]")) {
     button.addEventListener("click", () => setWindow(Number(button.dataset.airWindow)));
@@ -897,24 +1283,29 @@ export function initCamsAirQuality(map, L) {
       visibilityGeneration += 1;
       if (!visible) {
         forecastRequestId++;
-        if (forecastRequested && forecastProduct !== index?.products.hourly_pm25) {
+        if (forecastProduct !== index?.products.hourly_pm25) {
           $("air-map-time-status").textContent = "A previsão será verificada ao reabrir a análise.";
         }
         stopHourlyRefresh();
         if (hourlyRefreshTimer !== null) clearInterval(hourlyRefreshTimer);
+        if (hourBoundaryTimer !== null) clearTimeout(hourBoundaryTimer);
         hourlyRefreshTimer = null;
+        hourBoundaryTimer = null;
         renderId += 1;
         if (overlay) map.removeLayer(overlay);
         overlay = null;
         if (readyStatus) $("air-status").textContent = readyStatus;
       } else if (loaded) {
+        displayedHour = null;
         setProduct(product);
+        scheduleHourBoundary();
         hourlyRefreshTimer = setInterval(refreshCams, 10 * 60 * 1000);
         refreshCams();
       } else if (!loadPromise) {
         loadPromise = load().finally(() => {
           loadPromise = null;
           if (visible && loaded && hourlyRefreshTimer === null) {
+            scheduleHourBoundary();
             hourlyRefreshTimer = setInterval(refreshCams, 10 * 60 * 1000);
           }
         });
