@@ -164,10 +164,13 @@ def merge(existing, incoming):
 def build(input_dir, output, as_of=None):
     grid, incoming = read_ads(input_dir)
     old_index, existing = load_history(output, grid)
-    frames = merge(existing, incoming)
     as_of = as_of or dt.datetime.now(dt.timezone.utc)
     if as_of.utcoffset() is None:
         raise ValueError("O horário de processamento CAMS precisa de fuso.")
+    frames = merge([frame for frame in existing if frame.cycle <= as_of],
+                   [frame for frame in incoming if frame.cycle <= as_of])
+    if not frames:
+        raise ValueError("Nenhum ciclo CAMS disponível no horário de processamento.")
     last_local = min(frames[-1].time, as_of).astimezone(MANAUS).date()
     earliest = last_local - dt.timedelta(days=RETENTION_DAYS - 1)
     frames = [frame for frame in frames if frame.time.astimezone(MANAUS).date() >= earliest]

@@ -15,26 +15,26 @@ from scripts.process_cams import build
 from scripts.update_cams_hourly import advance_hourly
 
 
-def create_inputs(root, start, cycles, smoke_by_cycle=None, missing=False, precision="f4"):
+def create_inputs(root, start, cycles, smoke_by_cycle=None, missing=False, precision="f4", hours=24):
     variables = ("pm2p5", "omaod550", "bcaod550")
     for name in variables:
         folder = root / name
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / "data.nc"
         with Dataset(path, "w") as ds:
-            for dimension, size in (("forecast_period", 24), ("forecast_reference_time", cycles),
+            for dimension, size in (("forecast_period", hours), ("forecast_reference_time", cycles),
                                     ("latitude", 201), ("longitude", 175)):
                 ds.createDimension(dimension, size)
             periods = ds.createVariable("forecast_period", "i4", ("forecast_period",))
             periods.units = "hours"
-            periods[:] = np.arange(24)
+            periods[:] = np.arange(hours)
             ref = ds.createVariable("forecast_reference_time", "f8", ("forecast_reference_time",))
             ref.units = "hours since 2026-01-01 00:00:00"
             dates = [start + dt.timedelta(days=i) for i in range(cycles)]
             ref[:] = date2num(dates, ref.units)
             valid = ds.createVariable("valid_time", "f8", ("forecast_reference_time", "forecast_period"))
             valid.units = ref.units
-            valid[:] = np.asarray(ref[:])[:, None] + np.arange(24)[None, :]
+            valid[:] = np.asarray(ref[:])[:, None] + np.arange(hours)[None, :]
             ds.createVariable("latitude", "f4", ("latitude",))[:] = 20.0 - np.arange(201) * 0.4
             ds.createVariable("longitude", "f4", ("longitude",))[:] = -94.8 + np.arange(175) * 0.4
             field = ds.createVariable(name, precision, ("forecast_period", "forecast_reference_time",
@@ -50,6 +50,13 @@ def create_inputs(root, start, cycles, smoke_by_cycle=None, missing=False, preci
 
 def load_product(output, index, key):
     return json.loads((output / index["products"][key]).read_text(encoding="utf-8"))
+
+
+def test_rejects_all_future_cycles(tmp_path):
+    inputs = tmp_path / "input"
+    create_inputs(inputs, dt.datetime(2026, 1, 2), 1)
+    with pytest.raises(ValueError, match="Nenhum ciclo CAMS disponível"):
+        build(inputs, tmp_path / "output", as_of=dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc))
 
 
 def test_daily_products_windows_and_missing_cells(tmp_path):
@@ -140,6 +147,19 @@ def test_hourly_update_reuses_forecasts_without_recalculating_daily_products(tmp
     assert rebuilt["products"]["pm25"] == initial["products"]["pm25"]
 
 
+def test_extended_forecast_fills_future_without_using_later_cycles(tmp_path):
+    inputs, output = tmp_path / "input", tmp_path / "output"
+    create_inputs(inputs, dt.datetime(2026, 1, 1), 3, hours=48)
+    as_of = dt.datetime(2026, 1, 2, 18, 30, tzinfo=dt.timezone.utc)
+    index = build(inputs, output, as_of=as_of)
+    hourly = load_product(output, index, "hourly_pm25")["frames"]
+    assert hourly[-1]["time_utc"] == "2026-01-03T17:00:00Z"
+    assert all(frame["cycle_utc"] <= "2026-01-02T18:30:00Z" for frame in hourly)
+    assert next(frame for frame in hourly if frame["time_utc"] == "2026-01-03T00:00:00Z")["cycle_utc"] == "2026-01-02T00:00:00Z"
+    assert load_product(output, index, "instant")["time_utc"] == "2026-01-02T18:00:00Z"
+    assert index["last_complete_day"] == "2026-01-01"
+
+
 def test_day_with_24_forecasts_is_not_complete_before_local_midnight(tmp_path):
     inputs, output = tmp_path / "input", tmp_path / "output"
     create_inputs(inputs, dt.datetime(2026, 1, 1), 3)
@@ -198,6 +218,7 @@ def test_download_strips_whitespace_from_credentials(tmp_path, monkeypatch):
     assert calls["client"] == {"url": "https://example.invalid/api", "key": "test-key"}
     assert calls["dataset"] == "cams-global-atmospheric-composition-forecasts"
     assert calls["request"]["type"] == "forecast"
+    assert calls["request"]["leadtime_hour"] == [str(hour) for hour in range(48)]
     assert "particulate_matter_2.5um" in calls["request"]["variable"]
 
 

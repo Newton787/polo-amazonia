@@ -68,7 +68,7 @@ def read_ads(input_dir: Path):
                         variable.shape != (len(periods), len(cycles), len(lat), len(lon))):
                     raise ValueError(f"Eixos temporais inválidos em {path.name}.")
                 for step_index, period in enumerate(periods):
-                    if not np.isfinite(period) or period != int(period) or not 0 <= period <= 23:
+                    if not np.isfinite(period) or period != int(period) or not 0 <= period <= 47:
                         raise ValueError(f"Passo de previsão inválido em {path.name}.")
                     for cycle_index, cycle in enumerate(cycles):
                         valid = valid_times[cycle_index, step_index]

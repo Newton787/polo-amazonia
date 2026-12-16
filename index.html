@@ -9,7 +9,7 @@
   <link rel="icon" href="./assets/img/polo-amazonia-icon.png?v=2" type="image/png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-  <link rel="stylesheet" href="./assets/css/style.css?v=185">
+  <link rel="stylesheet" href="./assets/css/style.css?v=186">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.12.1/proj4.js"
@@ -17,7 +17,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"
     integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
   <script defer src="./assets/js/welcome.js?v=1"></script>
-  <script type="module" src="./assets/js/map.js?v=213"></script>
+  <script type="module" src="./assets/js/map.js?v=214"></script>
 </head>
 <body>
   <header class="topbar">
@@ -232,6 +232,14 @@
                 <span>CORREDOR DE FUMAÇA</span>
               </button>
             </div>
+            <div id="air-map-time-section" class="air-map-time">
+              <label for="air-map-time">Horário do mapa · Manaus (UTC-4)</label>
+              <select id="air-map-time" disabled>
+                <option value="daily">Média diária</option>
+                <option value="load">Carregar previsão horária</option>
+              </select>
+              <p id="air-map-time-status" class="status-message" role="status" aria-live="polite"></p>
+            </div>
             <p id="air-status" class="status-message" role="status" aria-live="polite">Carregando análises CAMS…</p>
             <details class="fire-info">
               <summary aria-label="Informações sobre qualidade do ar">info</summary>
@@ -277,7 +285,7 @@
             <div class="section-title"><h2 id="air-interpretation-heading">COMO INTERPRETAR</h2><span>ESTIMATIVA</span></div>
             <details class="fire-info" open>
               <summary>Nota técnica</summary>
-              <p id="air-method-description">PM2,5 é apresentado como média diária em µg/m³. Os corredores representam a frequência percentual de dias em que a média de matéria orgânica somada ao carbono negro excede 0,15 de espessura óptica.</p>
+              <p id="air-method-description">PM2,5 é apresentado como média diária ou estimativa horária modelada, conforme o horário selecionado. Os corredores representam a frequência percentual de dias em que a média de matéria orgânica somada ao carbono negro excede 0,15 de espessura óptica.</p>
               <p>A diretriz OMS de PM2,5 para 24 horas considera o percentil 99 anual; a comparação diária isolada não determina conformidade com a diretriz.</p>
               <p>O modelo pode apresentar erros por emissão, transporte, nuvens, topografia e resolução. Ausências são mostradas como indisponíveis; não são zero nem prova de trajetória ou origem da fumaça.</p>
               <p>Fonte: CAMS Global / IFS-COMPO. Período local exibido em Manaus (UTC-4).</p>

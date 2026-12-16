@@ -152,6 +152,10 @@ publica os arquivos; a atualização automatizada é descrita abaixo.
 
 A aba “Qualidade do ar” da interface apresenta a concentração diária de PM2,5
 e a frequência de corredores modelados em janelas de 3, 5, 15, 30 e 45 dias.
+Na concentração de PM2,5, a média diária é o padrão; o seletor permite carregar
+sob demanda e escolher horários atuais e futuros disponíveis da previsão CAMS.
+O mapa e o cartão identificam o horário selecionado; suas faixas são indicativas,
+não classificações diárias. A consulta lateral continua sendo diária.
 Os produtos ficam em `data/cams_analises/` e são identificados no mapa como
 estimativas CAMS Global na grade nativa de 0,4°, não como medições pontuais.
 No painel lateral, o gráfico diário acrescenta, quando disponível para o dia
@@ -175,8 +179,10 @@ da disponibilidade dos dados no ADS; falhas da coleta interrompem o workflow.
 Às HH:15 UTC, o mesmo workflow restaura somente os arquivos horários recentes
 do histórico e publica as estimativas já baixadas cujo horário válido passou,
 sem repetir a coleta ADS ou recalcular os produtos diários. Se não houver novos
-dados, não publica outro snapshot. O ciclo solicitado é o das 00h UTC; após o
-último horário disponível, o gráfico permanece com lacunas até a próxima coleta.
+dados, não publica outro snapshot. O ciclo solicitado é o das 00h UTC, com passos de 0 a 47 horas. O horizonte
+solicitado cobre a próxima coleta programada em condições normais, mas não garante
+disponibilidade caso haja atrasos ou falhas. Após o último horário disponível,
+o mapa e o gráfico mantêm lacunas até chegar uma nova previsão.
 O histórico incremental e os produtos são armazenados em releases mensais
 `polo-cams-AAAA-MM`, sem substituir a release operacional `polo-data-*`. O
 índice de cada snapshot só é publicado depois dos arquivos referenciados; o

@@ -649,6 +649,10 @@ button, a { transition: color var(--transition-fast), background-color var(--tra
 .territory-metric-total strong { font-size: 20px; }
 .air-product-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .air-product-metrics .territory-metric { min-height: 48px; }
+.air-map-time { display: grid; gap: 5px; margin-top: 12px; }
+.air-map-time label { color: var(--text-secondary); font-size: 11px; }
+.air-map-time select { width: 100%; padding: 8px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-primary); }
+.air-map-time .status-message:empty { display: none; }
 .air-location-name, .air-location-value { color: var(--text-primary); font-size: 13px; font-weight: 600; margin: 8px 0; }
 .air-location-value { font-variant-numeric: tabular-nums; }
 .air-window-buttons { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -828,6 +832,7 @@ button, a { transition: color var(--transition-fast), background-color var(--tra
 .cams-popup-copy:hover { background: var(--bg-hover); }
 .cams-popup-copy-status:empty { position: absolute; }
 .cams-popup-copy-status:not(:empty) { color: var(--text-primary); font-size: 11px; }
+.cams-popup-map-time:not([hidden]) { padding-bottom: 5px; border-bottom: 1px solid var(--border-default); color: var(--text-primary); }
 .cams-popup-header span, .cams-popup-reading > span, .cams-popup-history > span, .cams-popup-smoke > span { color: var(--text-secondary); }
 .cams-popup-reading > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cams-popup-reading b { color: var(--cams-category); font-size: 24px; line-height: 1.15; font-variant-numeric: tabular-nums; }

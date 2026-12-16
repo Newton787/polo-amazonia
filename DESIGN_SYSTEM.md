@@ -66,6 +66,10 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   Uma oitava barra hachurada mostra a última previsão instantânea válida de
   hoje em Manaus, quando disponível; a cor é indicativa e não representa uma
   avaliação diária. Informar horário, ausência e distinção da média diária.
+  O seletor do mapa mantém a média diária como padrão e carrega sob demanda os
+  horários disponíveis do CAMS; ao selecionar uma estimativa, o mapa, a legenda
+  e o cartão identificam seu horário e o caráter indicativo da faixa. Horários
+  removidos permanecem identificados como indisponíveis, sem substituição.
   Os dados CAMS são carregados apenas ao selecionar qualidade do ar; a camada
   é desenhada progressivamente para preservar a navegação no celular.
 - A análise local de anomalias alterna um único painel entre o recorte territorial

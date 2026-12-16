@@ -8,7 +8,7 @@ import { SOUTH_AMERICA_BOUNDS } from "./wind-layer.js?v=4";
 import { initLocationControl } from "./location-control.js?v=1";
 import { initGeoPdfExport } from "./geopdf.js?v=4";
 import { initPriorityAreas, PRIORITY_PERIMETER, PRIORITY_SYMBOL_RADIUS_METERS } from "./priority-areas.js?v=17";
-import { initCamsAirQuality } from "./cams-air-quality.js?v=24";
+import { initCamsAirQuality } from "./cams-air-quality.js?v=25";
 import { renderMapLegend } from "./map-legend.js?v=1";
 import { dailyBackground } from "./card-sparkline.js";
 

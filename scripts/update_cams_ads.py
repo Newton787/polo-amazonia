@@ -38,7 +38,7 @@ def download(output_dir, start, end, area, days=2):
         "variable": list(VARIABLE_REQUEST_NAMES),
         "date": [f"{start}/{end}"],
         "time": "00:00",
-        "leadtime_hour": [str(hour) for hour in range(24)],
+        "leadtime_hour": [str(hour) for hour in range(48)],
         "area": validate_area(area),
         "data_format": "netcdf_zip",
     }
