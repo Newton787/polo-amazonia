@@ -176,8 +176,9 @@
         assert(!priorityInfo.open && !doc.getElementById("priority-status").hidden,
           "As informações devem iniciar recolhidas, mantendo o estado dos dados visível.");
         priorityInfo.querySelector("summary").click();
-        assert(priorityInfo.open && priorityInfo.textContent.includes("Áreas prioritárias são regiões estratégicas") &&
-          priorityInfo.textContent.includes("não mede a proporção"),
+        assert(priorityInfo.open && priorityInfo.textContent.includes("agrupamento espacial de focos") &&
+          priorityInfo.textContent.includes("não mede a proporção") &&
+          priorityInfo.textContent.includes("nem exige detecções em vários dias"),
         "O controle deve exibir a descrição e as limitações do método.");
         priorityInfo.querySelector("summary").click();
         await waitFor(() => doc.querySelectorAll("#priority-list button").length === 20);

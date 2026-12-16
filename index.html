@@ -175,8 +175,8 @@
         <div id="priority-panel" hidden>
           <details class="fire-info priority-info">
             <summary aria-label="Informações sobre áreas prioritárias">info</summary>
-            <p>Áreas prioritárias são regiões estratégicas definidas pela alta recorrência e agrupamento de focos de calor, concentrando grande parte das ocorrências de um estado ou município. Não representam perímetros nem o total de incêndios; trata-se de um dado regional experimental em que a tendência indica apenas a variação das detecções.</p>
-            <p>O método atual não mede a proporção de focos de cada estado ou município nem exige detecções em vários dias.</p>
+            <p>Áreas prioritárias são regiões de atenção identificadas pelo agrupamento espacial de focos de calor. São um produto regional experimental: não representam perímetros de incêndio, área queimada nem o número de incêndios.</p>
+            <p>O método não mede a proporção de focos de cada estado ou município nem exige detecções em vários dias. A tendência indica apenas a variação das detecções.</p>
           </details>
           <section class="control-section" aria-labelledby="priority-list-heading">
             <div class="section-title"><h2 id="priority-list-heading">ÁREAS IDENTIFICADAS</h2><span id="priority-count"></span></div>
@@ -213,7 +213,7 @@
             </div>
             <details class="fire-info">
               <summary>Como interpretar</summary>
-              <p>As áreas usam kernel de 22 km e envoltório convexo; exigem três grupos separados de células válidas de 5 km, cada célula com pelo menos 10 focos. A área em hectares é aproximada e corresponde ao envoltório, não à área queimada. Os focos das estatísticas estão no envoltório; áreas sobrepostas podem contar o mesmo foco.</p>
+              <p>As áreas usam kernel de raio 22 km e envoltório convexo; exigem ao menos três grupos separados de células válidas de 5 km, cada uma com pelo menos 10 focos no kernel original. A área em hectares é aproximada e corresponde ao envoltório, não à área queimada. Áreas sobrepostas podem contar o mesmo foco.</p>
               <p>O perímetro é fixo para calcular os sete dias exibidos, mas pode mudar a cada atualização. Os números das áreas não identificam o mesmo local entre atualizações.</p>
               <p>A evolução compara três dias UTC completos com os três anteriores: variação acima de 20% é aumento, abaixo de −20% é redução; entre os limites é estável. Quando a base é zero e surgem focos, a atividade é nova.</p>
               <p>FRP é a potência radiativa das detecções disponíveis, não área queimada. Falhas, nuvens, passagem dos satélites e atrasos afetam a detecção; zero registros não garante ausência de fogo. Resultado não validado para despacho.</p>
@@ -281,7 +281,7 @@
             <p id="air-adjustment-status" class="status-message"></p>
             <details class="fire-info">
               <summary aria-label="Informações sobre qualidade do ar">info</summary>
-              <p>Produtos modelados CAMS Global na grade nativa de 0,4° (~40 km). Indicam concentração estimada de PM2,5 e presença de aerossóis orgânicos e de carbono negro; não são medições pontuais de sensores locais nem diagnóstico de saúde.</p>
+              <p>Produtos modelados CAMS Global na grade nativa de 0,4° (~40 km); não são medições pontuais de sensores locais nem diagnóstico de saúde.</p>
             </details>
           </section>
           <section class="control-section" id="air-location-section" aria-labelledby="air-location-heading">
@@ -292,7 +292,7 @@
               <p id="air-location-coordinates" class="status-message"></p>
               <p id="air-location-value" class="air-location-value"></p>
               <p id="air-location-comparison" class="status-message"></p>
-              <p class="status-message">Média diária modelada da célula CAMS mais próxima, não uma medição no ponto. Horário de Manaus (UTC-4).</p>
+              <p class="status-message">O valor e a comparação referem-se ao último dia completo na célula CAMS mais próxima, independentemente do horário selecionado no mapa. O histórico mostra médias diárias e pode incluir a estimativa instantânea de hoje. Horário de Manaus (UTC-4).</p>
               <details class="trend-details">
                 <summary>Faixas da classificação</summary>
                 <p>Em µg/m³: Bom de 0 a menos de 25; Moderado de 25 a menos de 50; Ruim de 50 a menos de 75; Muito ruim de 75 a menos de 125; Péssimo a partir de 125.</p>
@@ -323,9 +323,9 @@
             <div class="section-title"><h2 id="air-interpretation-heading">COMO INTERPRETAR</h2><span>ESTIMATIVA</span></div>
             <details class="fire-info" open>
               <summary>Nota técnica</summary>
-              <p id="air-method-description">PM2,5 é apresentado como média diária ou estimativa horária modelada, conforme o horário selecionado. Os corredores representam a frequência percentual de dias em que a média de matéria orgânica somada ao carbono negro excede 0,15 de espessura óptica.</p>
+              <p id="air-method-description">O mapa de PM2,5 apresenta a média diária ou a estimativa horária selecionada. Os corredores representam a porcentagem de dias da janela em que a espessura óptica média de aerossóis orgânicos somada à de carbono negro excede 0,15.</p>
               <p>Quando indicado, PM2,5 recebe ajuste linear global calibrado com médias diárias CAMS NRT de 3 em 3 horas e o maior valor diário dos canais A e B PurpleAir. A aplicação aos horários e previsões é uma extrapolação sem validação horária; o POLO usa dados CAMS horários.</p>
-              <p>A diretriz OMS de PM2,5 para 24 horas considera o percentil 99 anual; a comparação diária isolada não determina conformidade com a diretriz.</p>
+              <p>A referência OMS de PM2,5 para 24 horas considera o percentil 99 anual; uma comparação diária isolada não determina conformidade com a diretriz.</p>
               <p>O modelo pode apresentar erros por emissão, transporte, nuvens, topografia e resolução. Ausências são mostradas como indisponíveis; não são zero nem prova de trajetória ou origem da fumaça.</p>
               <p>Fonte: CAMS Global / IFS-COMPO. Período local exibido em Manaus (UTC-4).</p>
             </details>
@@ -334,7 +334,7 @@
         <div id="thermal-panel" hidden>
           <details class="thermal-data-info">
             <summary>ENTENDA O DADO (ANOMALIA TÉRMICA GOES-19)</summary>
-            <p class="intro">Áreas de anomalia térmica nos nove estados integrais da região monitorada, incluindo todo o Maranhão — distintas de focos de calor individuais — registradas nas 72 horas até a varredura GOES-19 mais recente. O satélite geoestacionário realiza observação contínua da região, sujeita à disponibilidade dos dados NOAA.</p>
+            <p class="intro">Agrupamentos de anomalias térmicas nos nove estados integrais da região monitorada, incluindo todo o Maranhão, nas 72 horas até a varredura GOES-19 mais recente. São distintos de focos individuais; a observação depende da disponibilidade dos dados NOAA.</p>
             <details class="fire-info thermal-satellite-info">
               <summary>info GOES-19</summary>
               <p>O GOES-19 é o satélite GOES East da NOAA, em órbita sobre o Equador, a cerca de 35.786 km de altitude e 75,2° de longitude oeste. Ele gira em torno da Terra no mesmo ritmo da rotação terrestre e, por isso, parece permanecer sobre o mesmo ponto do planeta.</p>
@@ -403,7 +403,7 @@
         </div>
         <div id="fire-panel">
           <section class="satellite-section" aria-label="Filtro de satélite">
-            <p id="territory-both-hint" class="subtle">Selecione NOAA-20, NOAA-21 ou ambos no cartão de total.</p>
+            <p id="territory-both-hint" class="subtle">Selecione um satélite ou use o cartão de total para visualizar ambos.</p>
             <div class="territory-metrics" role="group" aria-label="Filtrar por satélite">
               <button type="button" class="territory-metric" data-fire-satellite="NOAA-20" aria-pressed="false">
                 <span>NOAA-20</span><strong id="territory-noaa-20">—</strong><small id="territory-noaa-20-note">Focos de calor</small>
@@ -479,8 +479,8 @@
             <details class="fire-info">
               <summary aria-label="Informações sobre evolução dos focos">info</summary>
               <p>As variações comparam períodos consecutivos; entre −15% e +15% indicam estabilidade. As janelas em dias usam dias UTC completos, com limites exibidos no fuso selecionado; a comparação de 24h é móvel até a atualização e usa a média de 3 dias como referência no gráfico. Alterar o fuso muda somente a exibição.</p>
-              <p>No gráfico, a barra hachurada representa o dia UTC corrente parcial e entra no cálculo da média móvel; ela não altera as comparações percentuais, que continuam usando dias completos.</p>
-              <p>A janela móvel de 24h inclui seu início exato; a janela do mapa o exclui. O gráfico respeita o território e o satélite, independentemente do período selecionado no mapa. Arquivos presentes não comprovam cobertura completa.</p>
+              <p>No gráfico, a barra hachurada representa o dia UTC corrente parcial e entra na média móvel. As comparações em dias usam apenas dias completos; a comparação de 24h inclui o período parcial até a atualização.</p>
+              <p>A janela móvel de 24h inclui seu início exato; a janela do mapa o exclui. O gráfico respeita o território, mas usa somente NOAA-20, independentemente dos filtros de satélite e período do mapa. Arquivos presentes não comprovam cobertura completa.</p>
             </details>
           </section>
           <section id="territory-statistics" class="control-section" aria-labelledby="territory-heading">
@@ -511,7 +511,7 @@
             <details id="priority-territory-info" class="fire-info" hidden>
               <summary>Sobre as áreas por território</summary>
               <p>Conta os envoltórios prioritários que intersectam cada território, inclusive na borda. A mesma área pode aparecer em vários territórios; no total da seleção é contada apenas uma vez.</p>
-              <p>Os cruzamentos usam limites completos. Os focos e gráficos de cada cartão referem-se ao envoltório inteiro e não apenas à parte dentro do território.</p>
+              <p>Os cruzamentos usam limites completos.</p>
             </details>
           </section>
           <section class="control-section monthly-section" aria-labelledby="monthly-heading">
@@ -552,7 +552,7 @@
             <button type="button" data-days="15" aria-pressed="false">15d</button>
             <button type="button" data-days="30" aria-pressed="false">30d</button>
           </div>
-          <div class="period-summary"><span>ÚLTIMO DIA COMPLETO</span><strong id="period-label">Carregando…</strong></div>
+          <div class="period-summary"><span>PERÍODO SELECIONADO</span><strong id="period-label">Carregando…</strong></div>
         </section>
 
         <section id="anomaly-territory-view" class="control-section" aria-labelledby="anomaly-territory-heading">
