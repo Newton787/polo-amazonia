@@ -1,6 +1,7 @@
 import { formatDateTime, getTimeZone, onTimeZoneChange } from "./time-zone.js";
 import { initThermalCountTrend } from "./thermal-count-trend.js?v=6";
 
+export const THERMAL_LEGEND_COLORS = { active: "var(--brand-highlight)", inactive: "#94a3b8", outline: "#fff3c4" };
 const formatNumber = new Intl.NumberFormat("pt-BR");
 const formatDecimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 const areaKinds = ["estados", "municipios", "ucs", "tis"];
@@ -338,7 +339,7 @@ export function initThermalAnomaly(map, L, territory, imageControl) {
       const { popup, info } = createPopup(feature);
       L.circleMarker([feature.geometry.coordinates[1], feature.geometry.coordinates[0]], {
         pane: "thermalPane", className: `thermal-marker ${p.active ? "thermal-marker-active" : "thermal-marker-inactive"}`, bubblingMouseEvents: false,
-        radius: 5, stroke: p.active, color: "#fff3c4", weight: 1.5, fillColor: p.active ? activeColor : "#94a3b8",
+        radius: 5, stroke: p.active, color: THERMAL_LEGEND_COLORS.outline, weight: 1.5, fillColor: p.active ? activeColor : THERMAL_LEGEND_COLORS.inactive,
         fillOpacity: p.active ? 0.9 : thermalInactiveOpacity(p.acq_datetime_utc, data.metadata.window_end_utc, data.metadata.window_minutes),
       }).bindPopup(popup, { className: "thermal-popup-wrapper", maxWidth: 300, keepInView: true }).on("popupopen", (event) => {
         info.instance = event?.popup;

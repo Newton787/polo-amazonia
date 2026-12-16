@@ -734,6 +734,7 @@ button, a { transition: color var(--transition-fast), background-color var(--tra
 @media (prefers-reduced-motion: reduce) {
   .priority-area-item, #priority-list .priority-area-button, #anomaly-major-list .priority-area-button, .priority-area-details, .priority-area-chevron, .priority-spark-line, .priority-spark-fill, .priority-spark-dot { animation: none; transition: none; }
 }
+
 .territory-rank-with-back { position: relative; }
 .territory-rank-with-back .territory-rank-item { grid-template-columns: max(24px, var(--rank-width, 2ch)) 24px minmax(0, 1fr) auto; }
 .territory-rank-with-back .territory-rank-name { grid-column: 3; }
@@ -843,7 +844,10 @@ button, a { transition: color var(--transition-fast), background-color var(--tra
 .cams-hourly-svg text { fill: var(--text-secondary); font-size: 8px; }
 .cams-hourly-grid { fill: none; stroke: var(--border-default); stroke-width: .8; }
 .cams-hourly-line { fill: none; stroke: #4ade80; stroke-width: 2; stroke-linejoin: round; }
+.cams-hourly-forecast { fill: none; stroke: #4ade80; stroke-width: 2; stroke-dasharray: 4 3; stroke-linejoin: round; }
+.cams-hourly-now { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 2 2; }
 .cams-hourly-dots { fill: #4ade80; }
+.cams-hourly-forecast-dots { fill: var(--bg-secondary); stroke: #4ade80; stroke-width: 1; }
 .cams-hourly-chart > small { display: block; }
 .cams-popup-smoke { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 5px; border-bottom: 1px solid var(--border-default); }
 .cams-popup-smoke b { text-align: right; }
@@ -1118,4 +1122,100 @@ button, a { transition: color var(--transition-fast), background-color var(--tra
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; scroll-behavior: auto !important; }
   body > .layers-catalog { animation: none; }
+}
+
+/* Shared map legend: discrete segments never interpolate across classes. */
+.map-legend-panel {
+  align-self: center; border: 1px solid #303b48; border-radius: 8px;
+  background: rgba(21, 27, 35, .95); backdrop-filter: blur(8px);
+}
+#map-legend-content { position: relative; }
+.map-legend-visibility {
+  position: absolute; z-index: 2; top: auto; right: auto; bottom: calc(100% + 3px); left: 0;
+  padding: 2px 6px; border-radius: 3px; background: #151b23; line-height: 1.3;
+}
+.map-legend-panel:has(.map-legend-tabs:not([hidden])) .map-legend-visibility { bottom: calc(100% + 37px); }
+.map-legend-panel .fire-map-legend, #air-map-legend {
+  display: block; height: auto; min-width: 0; padding: 0; overflow: visible;
+}
+.map-legend-panel .fire-map-legend[hidden], #air-map-legend[hidden] { display: none; }
+.air-map-legend-content { display: block; min-width: 0; }
+.polo-legend { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 8px; }
+.polo-legend__scroll {
+  display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0;
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+  scrollbar-width: none; touch-action: pan-x;
+}
+.polo-legend__scroll::-webkit-scrollbar { display: none; }
+.polo-legend__scroll:focus-visible { outline: 2px solid var(--brand-interactive); outline-offset: -2px; }
+.polo-legend__track { display: flex; align-items: center; gap: 10px; min-width: max-content; width: 100%; }
+.polo-legend__heading { position: relative; display: flex; flex: none; flex-direction: column; justify-content: center; gap: 2px; padding-left: 12px; white-space: nowrap; }
+.polo-legend__heading::before { content: ""; position: absolute; left: 0; width: 3px; height: 32px; border-radius: 3px; background: #d71920; }
+.polo-legend__heading strong { color: #f1f5f9; font-size: 12px; font-weight: 700; line-height: 1.15; }
+.polo-legend__heading span { color: #94a3b8; font-size: 10px; line-height: 1.2; }
+.polo-legend__scale { display: flex; flex: 1 0 auto; align-items: stretch; gap: 4px; min-width: max-content; margin: 0; padding: 0; list-style: none; }
+.polo-legend__scale > li { display: flex; flex: 1 0 auto; margin: 0 !important; }
+.polo-legend__scale--uniform > li { flex: 1 0 100px; }
+.polo-legend__segment {
+  display: flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: 6px; min-width: 76px;
+  box-sizing: border-box; min-height: 38px; padding: 3px 8px; border: 0; border-radius: 5px;
+  background: linear-gradient(180deg, var(--class-top), var(--class-bottom)); color: var(--class-text);
+  font: inherit; text-align: center; white-space: nowrap;
+}
+button.polo-legend__segment { cursor: pointer; }
+button.polo-legend__segment[aria-pressed="false"] { outline: 2px dashed currentColor; outline-offset: -3px; text-decoration: line-through; }
+.polo-legend__segment-text { display: flex; flex-direction: column; align-items: center; gap: 2px; line-height: 1.1; }
+.polo-legend__segment-text strong { color: inherit; font-size: 12px; font-weight: 700; }
+.polo-legend__segment-text > span { color: inherit; font-size: 9px; }
+.polo-legend__segment--ring { min-width: 50px; padding: 3px; }
+.polo-legend__ring {
+  display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid currentColor;
+  border-radius: 50%; color: inherit; font-size: 10px; font-weight: 700;
+}
+.polo-legend__segment--day { min-width: 40px; }
+.polo-legend__segment--day strong { font-size: 17px; }
+.polo-legend__segment--perimeter { min-width: 150px; border: 1px solid var(--perimeter-outline); background: var(--perimeter-background); color: #f1f5f9; }
+.polo-legend__perimeter { width: 14px; height: 14px; flex: none; border: 2px solid; }
+.polo-legend__segment--dot, .polo-legend__segment--opacity-dots { min-width: max-content; }
+.polo-legend__dot { display: inline-block; flex: none; width: 13px; height: 13px; border-radius: 50%; background: var(--symbol-color); }
+.polo-legend__dots { display: inline-flex; gap: 4px; }
+.polo-legend__dots .polo-legend__dot:nth-child(2) { opacity: .65; }
+.polo-legend__dots .polo-legend__dot:nth-child(3) { opacity: .35; }
+.polo-legend__warning {
+  display: flex; flex: none; align-items: center; gap: 6px; max-width: 125px; min-height: 38px; padding: 3px 8px;
+  border: 1px solid rgba(251, 191, 36, .35); border-radius: 5px; background: rgba(251, 191, 36, .09);
+  color: #fcd34d; font-size: 10px; line-height: 1.2;
+}
+.polo-legend__continuous { display: flex; flex: 1 0 330px; align-items: center; gap: 8px; color: #f1f5f9; font-size: 11px; }
+.polo-legend__ramp { flex: 1 0 200px; height: 38px; border-radius: 5px; }
+.polo-legend__maximum { display: flex; flex-direction: column; white-space: nowrap; }
+.polo-legend__maximum span { color: #94a3b8; font-size: 10px; }
+.polo-legend__info {
+  display: grid; flex: none; place-items: center; width: 32px; height: 38px; padding: 0; border: 0;
+  background: transparent; color: #cbd5e1; font: 700 17px var(--body); cursor: pointer;
+}
+.polo-legend__details {
+  position: absolute; z-index: 3; right: 0; bottom: calc(100% + 8px); width: min(320px, 100%);
+  box-sizing: border-box; overflow-y: auto; padding: 12px; border: 1px solid #475569; border-radius: 8px; background: #151b23;
+  color: #f1f5f9; box-shadow: var(--shadow-md); font-size: 12px; line-height: 1.45; white-space: normal;
+}
+.polo-legend__details[hidden] { display: none; }
+.polo-legend__hint {
+  position: absolute; right: 40px; bottom: calc(100% + 3px); padding: 2px 5px; border-radius: 3px;
+  background: #151b23; color: #cbd5e1; font-size: 10px; white-space: nowrap; pointer-events: none;
+}
+.polo-legend__hint[hidden] { display: none; }
+.thermal-map-legend .polo-legend__segment-text, .thermal-map-legend .polo-legend__dots { display: flex; flex: initial; gap: 2px; font-size: inherit; white-space: nowrap; }
+.thermal-map-legend .polo-legend__dot { width: 13px; height: 13px; border: 0; }
+.thermal-map-legend .polo-legend__segment--dot .polo-legend__dot { border: 1px solid #fff3c4; }
+.map-legend-panel .fire-legend { height: auto; overflow: visible; padding: 0; }
+.map-legend-panel .fire-legend .polo-legend__segment {
+  display: flex; min-height: 38px; padding: 3px 8px;
+  background: linear-gradient(180deg, var(--class-top), var(--class-bottom)); color: var(--class-text);
+}
+.map-legend-panel .fire-legend .polo-legend__segment[aria-pressed="false"] { text-decoration: line-through; }
+@media (max-width: 800px) {
+  .map-legend-panel { grid-area: 1 / 1; position: relative; z-index: 500; align-self: end; width: calc(100% - 16px); margin: 0 8px 26px; }
+  .map-alerts { margin-bottom: 90px; }
+  .mobile-selection-clear:not([hidden]) { margin-bottom: 90px; }
 }

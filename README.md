@@ -134,8 +134,8 @@ Uma nova execução com `--input-dir` apontando para ciclos recentes mescla as
 horas ao histórico, sem duplicação. Os produtos ficam em
 `data/cams_analises/`, separado do pipeline operacional acima; `--output-dir`
 permite mudar o destino. `indice.json` identifica os arquivos JSON da série
-diária de PM2,5, da frequência de fumaça, da previsão instantânea e de até 24
-estimativas horárias de PM2,5 em `products`, além dos arquivos
+diária de PM2,5, da frequência de fumaça, da previsão instantânea e da série
+horária de PM2,5 em `products`, além dos arquivos
 de estado horário compactado em `hourly_files`. Preserve o índice **e todos os
 arquivos referenciados** para atualizar incrementalmente; os NetCDF de entrada
 não são copiados. O estado mantém até 90 dias locais e pode ser volumoso.
@@ -157,22 +157,38 @@ estimativas CAMS Global na grade nativa de 0,4°, não como medições pontuais.
 No painel lateral, o gráfico diário acrescenta, quando disponível para o dia
 atual em Manaus, o último horário válido da previsão instantânea de PM2,5.
 A barra hachurada não é média diária; sua cor é apenas indicativa, não uma
-avaliação diária. No cartão do mapa, o gráfico mostra estimativas instantâneas
-horárias das últimas 24 horas, com lacunas para horários ausentes. A média só é
-exibida com 24 valores válidos; não se trata de medições ou médias horárias.
-Horários futuros não entram nesses produtos nem nas estatísticas diárias, que
-também excluem o dia civil ainda em andamento.
+avaliação diária. No cartão do mapa, o gráfico mostra até 24 estimativas
+horárias passadas e até 23 horas futuras disponíveis, com uma marca para o
+momento atual e linha tracejada para previsões. Horários ausentes permanecem
+como lacunas. A média exibida no cartão usa as 12 estimativas até a hora atual
+e só é exibida com todos os valores válidos; sua faixa é apenas indicativa, não
+uma classificação diária. Não se trata de medições ou médias horárias.
+Horários futuros não entram no produto instantâneo nem nas estatísticas
+diárias, que também excluem o dia civil ainda em andamento. Índices antigos
+com a série horária versão 1 continuam legíveis sem previsão futura.
 
-### Atualização diária CAMS
+### Atualização CAMS
 
 O workflow `.github/workflows/update_cams.yml` solicita os três ciclos UTC mais
 recentes, incluindo o dia corrente, às 08h30 e 13h30 UTC. A atualização depende
 da disponibilidade dos dados no ADS; falhas da coleta interrompem o workflow.
+Às HH:15 UTC, o mesmo workflow restaura somente os arquivos horários recentes
+do histórico e publica as estimativas já baixadas cujo horário válido passou,
+sem repetir a coleta ADS ou recalcular os produtos diários. Se não houver novos
+dados, não publica outro snapshot. O ciclo solicitado é o das 00h UTC; após o
+último horário disponível, o gráfico permanece com lacunas até a próxima coleta.
 O histórico incremental e os produtos são armazenados em releases mensais
 `polo-cams-AAAA-MM`, sem substituir a release operacional `polo-data-*`. O
 índice de cada snapshot só é publicado depois dos arquivos referenciados; o
-Pages restaura apenas os produtos públicos. A atualização horária do site e a
-publicação completa também recuperam o snapshot CAMS mais recente.
+Pages restaura apenas os produtos públicos na atualização térmica agendada e na
+publicação completa. Com a análise ativa e a página visível, o mapa verifica o
+índice a cada dez minutos e atualiza os produtos diários quando mudam; o gráfico
+aberto atualiza a série horária. Falhas são informadas sem apagar os dados
+anteriores.
+A limpeza remove somente arquivos de snapshots horários com mais de sete dias,
+preservando os produtos atuais e os oito mais recentes de cada tipo. Os snapshots
+diários e o histórico horário usado no processamento não são removidos por ela.
+A publicação e os agendamentos podem sofrer atrasos.
 O recorte ADS usa
 `[20.0, -95.0, -60.0, -25.0]`, equivalente ao limite travado da América do Sul
 no canvas em `[norte, oeste, sul, leste]`. Arquivos brutos são temporários em

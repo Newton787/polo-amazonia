@@ -47,19 +47,27 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   modelada em Manaus, não medição pontual. A classificação textual usa as
   faixas em µg/m³: [0, 25), [25, 50), [50, 75), [75, 125) e [125, ∞),
   respectivamente Bom, Moderado, Ruim, Muito ruim e Péssimo. O mapa e sua
-  legenda usam as mesmas faixas e cores do cartão; a legenda destaca o início
-  de cada faixa dentro da barra colorida. O cartão no mapa mostra
-  variação diária, referência OMS de 24 horas, frequência de fumaça em cinco
-  dias e gráfico das estimativas instantâneas das últimas 24 horas, com lacunas
-  e média somente quando todos os 24 valores estão disponíveis. O painel lateral
-  mostra sete dias de PM2,5 e resumo dos 15 dias completos. Períodos incompletos
-  não são apresentados como estatísticas completas; a referência OMS de 24
-  horas corresponde ao percentil 99 anual. As coordenadas do clique podem ser
+  legenda usam as mesmas faixas e cores do cartão; cada segmento da legenda
+  apresenta o intervalo com limites explícitos. O cartão no mapa mostra a
+  média das últimas 12 estimativas horárias, com faixa indicativa, frequência
+  de fumaça em cinco dias e gráfico das últimas 24 horas e previsão. A média
+  só é exibida quando as 12 estimativas estão disponíveis. O painel lateral
+  mostra variação diária, referência OMS, sete dias de PM2,5 e resumo dos 15 dias
+  completos. Períodos incompletos não são apresentados como estatísticas completas;
+  a referência OMS de 24
+  horas corresponde ao percentil 99 anual. O gráfico horário distingue as
+  últimas 24 estimativas das previsões disponíveis por linha tracejada e uma
+  marca para o momento atual; lacunas não são interpoladas e previsões não entram
+  na média. Com a análise ativa e a página visível, mapa e gráfico aberto
+  verificam atualizações a cada dez minutos; erros são informados sem apagar os
+  dados já mostrados. As coordenadas do clique podem ser
   copiadas no cartão; as limitações permanecem na nota técnica do painel. As
   barras diárias usam a mesma classificação textual e paleta da concentração.
   Uma oitava barra hachurada mostra a última previsão instantânea válida de
   hoje em Manaus, quando disponível; a cor é indicativa e não representa uma
   avaliação diária. Informar horário, ausência e distinção da média diária.
+  Os dados CAMS são carregados apenas ao selecionar qualidade do ar; a camada
+  é desenhada progressivamente para preservar a navegação no celular.
 - A análise local de anomalias alterna um único painel entre o recorte territorial
   (resumo, navegação hierárquica e maiores anomalias) e o detalhe do hexágono.
   Mapa, ranking territorial e detalhe usam os mesmos produtos de células e
@@ -335,10 +343,12 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   aberto, o cabeçalho sobre o mapa é ocultado para não cobrir seus controles.
 - A introdução térmica e as informações sobre o GOES-19 ficam na caixa
   expansível “Entenda o dado”; a última detecção permanece visível fora dela.
-- A legenda térmica apresenta símbolos e nota em uma linha, com rolagem horizontal
-  por toque ou teclado quando necessário.
-- As legendas de idade dos focos e kernel seguem a mesma altura e duas linhas no
-  computador; as notas ficam na linha do título e permitem rolagem horizontal.
+- As legendas territoriais usam uma faixa horizontal flutuante compartilhada, com
+  classes discretas separadas, degradê vertical decorativo e informações acessíveis
+  no botão de detalhes. Somente o kernel usa rampa contínua. A legenda térmica
+  mantém o aviso essencial e símbolos de opacidade variável. Quando necessário,
+  a faixa rola por toque ou teclado.
+- As legendas de idade dos focos e kernel seguem a mesma altura no computador.
   Ao entrar em idade dos focos, as faixas de 6h a 7d são ativadas, preservando
   as faixas mais antigas já selecionadas e permitindo ajustes posteriores.
 - A análise experimental de distribuição de focos substitui a visualização de
@@ -486,15 +496,14 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
 - O painel de legendas fica oculto enquanto o gerenciador está aberto, no computador
   e no celular. Fechado o gerenciador, apresenta a legenda territorial e ganha abas
   para as camadas adicionadas; as abas permitem navegação por toque e teclado.
-  No computador, todas as legendas seguem a altura da legenda de focos: título à
-  esquerda na primeira linha e conteúdo centralizado na segunda quando cabe,
-  com rolagem horizontal por toque ou teclado quando necessário. A escala do
+  As legendas territoriais usam uma faixa compacta com título à esquerda, classes
+  e botão de informações à direita, com rolagem horizontal quando necessário. A escala do
   Canal 13 aparece centralizada abaixo do título; seu aviso fica na linha do
   título e pode ser rolado quando necessário. A imagem pode ser aberta ampliada.
   Remover uma camada remove sua aba; camadas ocultas são identificadas por texto.
   Imagens sem escala temática exibem sua descrição, sem inventar classes.
-  A legenda de idade aparece somente no modo de focos: na base do mapa no computador
-  e imediatamente abaixo dele no celular. Cada faixa pode ser ligada ou desligada
+  A legenda de idade aparece somente no modo de focos, flutuando na base do mapa
+  no computador e no celular. Cada faixa pode ser ligada ou desligada
   na legenda do mapa, em sincronia com o gerenciador de camadas; o filtro altera
   apenas os pontos no mapa, não as contagens ou estatísticas. No celular, ocupa uma linha com rolagem
   horizontal por toque ou teclado. Ao rolar, o mapa e a legenda encolhem até 45%

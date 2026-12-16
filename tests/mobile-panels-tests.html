@@ -102,7 +102,7 @@
         assert(!creatorDialog.open && doc.activeElement === creatorOpen,
           "Escape deve fechar a apresentação e devolver o foco ao rodapé.");
         assert([...doc.querySelectorAll("#painel-territorial button")].map((button) => button.id).join(",") ===
-          "mode-fires,mode-thermal,mode-anomaly,mode-priority",
+          "mode-fires,mode-thermal,mode-anomaly,mode-priority,mode-air",
         "A anomalia térmica deve ficar ao lado de focos de calor.");
         const counts = [2, 0, 0, 7, 25, 37, 28];
         const priorityFixture = {
@@ -192,11 +192,10 @@
         assert(!doc.querySelector(".leaflet-priority-pane canvas"),
           "Nenhum foco deve ser desenhado antes de selecionar uma área.");
         const priorityPalette = ["#d7191c", "#f07c4a", "#fec980", "#ffffbf", "#c7e8ad", "#80bfab", "#2b83ba"];
-        const legendSwatches = [...doc.querySelectorAll(".priority-age-legend .priority-age-swatch")];
-        const cssColors = legendSwatches.map((swatch) => win.getComputedStyle(swatch).backgroundColor);
+        const legendSwatches = [...doc.querySelectorAll("#priority-map-legend .polo-legend__segment--day")];
+        const cssColors = legendSwatches.map((swatch) => win.getComputedStyle(swatch).getPropertyValue("--class-color").trim());
         assert(legendSwatches.length === 7 &&
-          cssColors.join(";") === ["rgb(215, 25, 28)", "rgb(240, 124, 74)", "rgb(254, 201, 128)",
-            "rgb(255, 255, 191)", "rgb(199, 232, 173)", "rgb(128, 191, 171)", "rgb(43, 131, 186)"].join(";"),
+          cssColors.join(";") === priorityPalette.join(";"),
         "A legenda deve apresentar as sete cores da referência em ordem de idade.");
         const originalStroke = win.CanvasRenderingContext2D.prototype.stroke;
         const priorityStrokeColors = new Set();
@@ -264,7 +263,7 @@
             "28,37,25,7,0,0,2",
         "As sete faixas relativas devem oferecer uma alternativa textual às marcas no mapa.");
         assert([...doc.querySelectorAll("#priority-age-values .priority-age-swatch")]
-          .every((swatch, i) => win.getComputedStyle(swatch).backgroundColor === cssColors[i]),
+          .every((swatch, i) => win.getComputedStyle(swatch).getPropertyValue("--priority-day-color").trim() === cssColors[i]),
         "A tabela e a legenda devem usar as mesmas cores.");
         assert(doc.querySelectorAll(".leaflet-priority-pane canvas").length === 1,
           "Os focos devem aparecer somente após selecionar uma área.");
@@ -688,38 +687,52 @@
         const fireMapLegend = doc.getElementById("fire-map-legend");
         const referenceLegendHeight = fireMapLegend.getBoundingClientRect().height;
         const referencePanelHeight = mapLegendPanel.getBoundingClientRect().height;
+        const legendInfo = doc.querySelector("#fire-point-legend .polo-legend__info");
+        const legendDetails = doc.getElementById(legendInfo.getAttribute("aria-controls"));
+        legendInfo.click();
+        assert(!legendDetails.hidden && legendInfo.getAttribute("aria-expanded") === "true",
+          "O botão de informações deve abrir a descrição da legenda.");
+        doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        assert(legendDetails.hidden && doc.activeElement === legendInfo,
+          "Escape deve fechar a descrição e devolver o foco.");
+        legendInfo.click();
+        doc.body.dispatchEvent(new win.PointerEvent("pointerdown", { bubbles: true }));
+        assert(legendDetails.hidden, "Um clique fora deve fechar a descrição.");
         for (const [mode, id] of [["thermal", "thermal-map-legend"], ["anomaly", "anomaly-map-legend"]]) {
           doc.getElementById(`mode-${mode}`).click();
           const legend = doc.getElementById(id);
-          const heading = legend.querySelector("h2").getBoundingClientRect();
-          const firstItem = legend.querySelector(":scope > span").getBoundingClientRect();
+          const heading = legend.querySelector(".polo-legend__heading").getBoundingClientRect();
+          const firstItem = legend.querySelector(".polo-legend__segment").getBoundingClientRect();
           assert(legend.getBoundingClientRect().height === referenceLegendHeight &&
             mapLegendPanel.getBoundingClientRect().height === referencePanelHeight &&
-            Math.abs(heading.left - legend.getBoundingClientRect().left - 12) < 1 &&
-            heading.bottom <= firstItem.top,
-          "As legendas territoriais devem manter a altura e as duas linhas da legenda de focos.");
-          if (legend.scrollWidth > legend.clientWidth) {
-            legend.scrollLeft = legend.scrollWidth;
-            assert(legend.scrollLeft > 0 &&
-              legend.querySelector(".map-legend-note").getBoundingClientRect().right <= legend.getBoundingClientRect().right + 1,
-            "A rolagem da legenda territorial deve alcançar a nota completa.");
+            heading.right <= firstItem.left,
+          "As legendas territoriais devem manter a altura e uma única faixa horizontal.");
+          if (mode === "thermal") {
+            const warning = legend.querySelector(".polo-legend__warning").getBoundingClientRect();
+            const panel = mapLegendPanel.getBoundingClientRect();
+            assert(warning.left >= panel.left && warning.right <= panel.right,
+              "O aviso térmico deve permanecer visível mesmo quando a faixa rola.");
+          }
+          const scroll = legend.querySelector(".polo-legend__scroll");
+          if (scroll.scrollWidth > scroll.clientWidth) {
+            scroll.scrollLeft = scroll.scrollWidth;
+            assert(scroll.scrollLeft > 0, "A rolagem da legenda territorial deve alcançar as últimas classes.");
           }
         }
         doc.getElementById("mode-fires").click();
-        for (const [mode, selector] of [["age", ".fire-age-scale"], ["kernel", ".fire-kernel-labels"]]) {
+        for (const [mode, selector] of [["age", ".polo-legend__scale"], ["kernel", ".polo-legend__ramp"]]) {
           doc.querySelector(`[data-fire-visualization="${mode}"]`).click();
           const legend = doc.getElementById(`fire-${mode === "age" ? "age-visual" : "kernel"}-legend`);
-          const heading = legend.querySelector("h2").getBoundingClientRect();
+          const heading = legend.querySelector(".polo-legend__heading").getBoundingClientRect();
           const content = legend.querySelector(selector);
-          const note = legend.querySelector("p");
+          const scroll = legend.querySelector(".polo-legend__scroll");
           assert(fireMapLegend.getBoundingClientRect().height === referenceLegendHeight &&
-            heading.bottom <= content.getBoundingClientRect().top &&
-            note.getBoundingClientRect().top === heading.top && note.tabIndex === 0 && content.tabIndex === 0,
-          "As legendas de idade e kernel devem manter duas linhas, altura padrão e rolagem acessível.");
-          if (note.scrollWidth > note.clientWidth) {
-            note.scrollLeft = 0;
-            note.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
-            assert(note.scrollLeft > 0, "A nota deve permitir rolagem pelo teclado.");
+            heading.right <= content.getBoundingClientRect().left && scroll.tabIndex === 0,
+          "As legendas de idade e kernel devem manter uma faixa horizontal e rolagem acessível.");
+          if (scroll.scrollWidth > scroll.clientWidth) {
+            scroll.scrollLeft = 0;
+            scroll.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+            assert(scroll.scrollLeft > 0, "A legenda deve permitir rolagem pelo teclado.");
           }
         }
         doc.querySelector('[data-fire-visualization="points"]').click();

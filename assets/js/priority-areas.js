@@ -12,7 +12,8 @@ const labels = {
   nova_atividade: "Nova atividade detectada",
 };
 const directions = { aumentando: "↗", reduzindo: "↘", estavel: "→", nova_atividade: "↗" };
-const symbolRadiusMeters = 187.5;
+export const PRIORITY_SYMBOL_RADIUS_METERS = 187.5;
+export const PRIORITY_PERIMETER = { color: "#d89047", outline: "#f7c77d" };
 
 function dateLabel(value) {
   const [year, month, day] = value.split("-");
@@ -90,7 +91,7 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
   pane.style.zIndex = "460";
   const layer = L.geoJSON(null, {
     pane: "priorityPane",
-    style: () => ({ color: "#f7c77d", weight: 1.5, fillColor: "#d89047", fillOpacity: 0.3 }),
+    style: () => ({ color: PRIORITY_PERIMETER.outline, weight: 1.5, fillColor: PRIORITY_PERIMETER.color, fillOpacity: 0.3 }),
     onEachFeature(feature, item) {
       item.on("click", () => {
         showTerritorialPanel();
@@ -147,7 +148,7 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
       for (const [lon, lat, day] of selectedPoints) {
         const point = this.map.latLngToContainerPoint([lat, lon]);
         const latitude = Math.max(-85.05112878, Math.min(85.05112878, lat));
-        const radius = symbolRadiusMeters * zoomScale / Math.cos(latitude * Math.PI / 180);
+        const radius = PRIORITY_SYMBOL_RADIUS_METERS * zoomScale / Math.cos(latitude * Math.PI / 180);
         if (point.x + radius < 0 || point.y + radius < 0 ||
             point.x - radius > size.x || point.y - radius > size.y) continue;
         context.beginPath();
@@ -293,7 +294,7 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
     card.item.classList.remove("is-selected");
     card.button.querySelector(".priority-area-selected").hidden = true;
     card.button.setAttribute("aria-label", card.label);
-    layer.setStyle({ weight: 1.5, color: "#f7c77d", fillOpacity: 0.3 });
+    layer.setStyle({ weight: 1.5, color: PRIORITY_PERIMETER.outline, fillOpacity: 0.3 });
     $("priority-detail-status").textContent = "Selecione uma área no mapa ou na lista.";
     syncLayer();
   }
@@ -381,7 +382,7 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
     }
     layer.eachLayer((item) => {
       const active = item.feature.properties.id_ensaio === id;
-      item.setStyle({ weight: active ? 3 : 1.5, color: active ? "#ffffff" : "#f7c77d", fillOpacity: active ? 0 : 0.3 });
+      item.setStyle({ weight: active ? 3 : 1.5, color: active ? "#ffffff" : PRIORITY_PERIMETER.outline, fillOpacity: active ? 0 : 0.3 });
       if (active && zoom) map.fitBounds(item.getBounds(), { padding: [30, 30], maxZoom: 11 });
     });
     if (reveal) {

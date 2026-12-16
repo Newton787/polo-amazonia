@@ -50,7 +50,7 @@
   <section id="thermal-trend-section" hidden><button id="thermal-trend-back">Voltar</button><p id="thermal-trend-status"></p><div id="thermal-trend-content" hidden><div class="trend-visual" style="width: 320px"><canvas id="thermal-trend-chart"></canvas><div class="thermal-trend-dates"><span id="thermal-trend-start-date"></span><span id="thermal-trend-end-date"></span></div></div><p id="thermal-chart-error" hidden></p><div id="thermal-trend-values"></div></div></section>
   <p id="thermal-status"></p><span id="thermal-total"></span><span id="thermal-grouped"></span><span id="thermal-updated"></span>
   <script type="module">
-    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=73";
+    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=74";
     import { fireAgeBand, fireDisplayAgeBand, FIRE_AGE_BANDS, FIRE_DISPLAY_AGE_BANDS } from "../assets/js/fire-age.js?v=4";
     import { calcularVariacao24h, calcularVariacaoJanela, calcularSerieMediaMovel } from "../assets/js/fire-trend.js?v=14";
     import { initThermalAnomaly, thermalInactiveOpacity, thermalSeries } from "../assets/js/thermal-anomaly.js?v=33";
@@ -713,7 +713,7 @@
       kernelButton.click();
       await waitForDraw();
       assert(kernelButton.getAttribute("aria-pressed") === "true" && pointsButton.getAttribute("aria-pressed") === "false" &&
-        !document.getElementById("fire-kernel-legend").hidden && document.querySelector(".fire-kernel-ramp").style.background.includes("linear-gradient") &&
+        !document.getElementById("fire-kernel-legend").hidden && document.querySelector(".polo-legend__ramp").style.backgroundImage.includes("linear-gradient") &&
         document.getElementById("fire-point-legend").hidden && document.getElementById("fire-age-visual-legend").hidden &&
         fireCanvas.getContext("2d").getImageData(0, 0, 1, 1).data[3] > 0 &&
         total() === "4", "Kernel deve exibir a densidade sem alterar as contagens.");
@@ -746,8 +746,8 @@
       "A idade deve mostrar aros em unidades do mapa, rótulos e legenda sem alterar as contagens.");
       const ageLegendItems = [...ageLegend.querySelectorAll("li")];
       assert(ageLegendItems.map((item) => item.textContent).join("|") ===
-        "- 6 horas|12 horas|24 horas|2 dias|3 dias|4 dias|5 dias|6 dias|7 dias|+ 7 dias" &&
-        ageLegendItems.every((item, index) => item.getAttribute("aria-label") === FIRE_DISPLAY_AGE_BANDS[index].label),
+        "<6h|12h|1d|2d|3d|4d|5d|6d|7d|+7d" &&
+        ageLegendItems.every((item, index) => item.querySelector(".polo-legend__segment").getAttribute("aria-label") === FIRE_DISPLAY_AGE_BANDS[index].label),
       "A legenda deve mostrar os textos solicitados e manter as faixas acessíveis.");
       arcs.length = 0;
       labels.length = 0;

@@ -9,7 +9,7 @@
   <div id="air-period"></div>
   <div id="air-location-status"></div><div id="air-location-detail" hidden></div>
   <div id="air-location-name"></div><div id="air-location-coordinates"></div>
-  <div id="air-location-value"></div><div id="air-location-history"></div>
+  <div id="air-location-value"></div><div id="air-location-comparison"></div><div id="air-location-history"></div>
   <table><tbody id="air-location-values"></tbody></table>
   <script type="module">
     import { classifyPm25, initCamsAirQuality } from "../assets/js/cams-air-quality.js";
@@ -18,7 +18,7 @@
     const assert = (condition, message) => { if (!condition) throw new Error(message); };
     try {
       const RealDate = window.Date;
-      const fixedNow = RealDate.parse("2026-12-14T16:30:00Z");
+      let fixedNow = RealDate.parse("2026-12-14T16:30:00Z");
       window.Date = class extends RealDate {
         constructor(...args) { if (args.length) super(...args); else super(fixedNow); }
         static now() { return fixedNow; }
@@ -33,6 +33,7 @@
       const feature = (properties) => ({ features: [{ geometry: polygon, properties }] });
       const payloads = {
         "./data/cams_analises/indice.json": {
+          version: 1,
           grid: { latitudes: [0, -0.4], longitudes: [-60, -59.6] },
           products: { pm25: "pm25.json", smoke: "smoke.json", instant: "instant.json", hourly_pm25: "hourly.json" }, last_complete_day: "2026-12-13",
         },
@@ -64,17 +65,31 @@
         },
       };
       for (const frame of payloads["./data/cams_analises/hourly.json"].frames) frame.time_utc += "Z";
+      const requests = [];
+      let releaseIndex;
+      const indexGate = new Promise((resolve) => { releaseIndex = resolve; });
       window.fetch = async (url) => {
+        requests.push(url);
+        if (url === "./data/cams_analises/indice.json") await indexGate;
         if (!(url in payloads)) throw new Error(`Requisição inesperada: ${url}`);
-        return { ok: true, json: async () => payloads[url] };
+        return { ok: true, json: async () => url.endsWith("indice.json") ? structuredClone(payloads[url]) : payloads[url] };
       };
+      const intervals = new Map();
+      let nextInterval = 0;
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      window.setInterval = (callback) => { const id = ++nextInterval; intervals.set(id, callback); return id; };
+      window.clearInterval = (id) => intervals.delete(id);
+      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       let click;
       let popupContent;
       let popupElement;
+      let popupRemoved;
       const rectangles = [];
-      const map = { createPane: () => ({ style: {} }), on: (_, handler) => { click = handler; }, removeLayer() {}, closePopup() {} };
+      const map = { createPane: () => ({ style: {} }), on: (_, handler) => { click = handler; }, removeLayer() {},
+        closePopup() { popupRemoved?.(); popupRemoved = null; } };
       const L = {
-        layerGroup: () => ({ addTo() {} }),
+        canvas: () => ({}),
+        layerGroup: () => ({ addTo() { return this; } }),
         rectangle: (_, options) => { rectangles.push(options); return { addTo() {} }; },
         popup: (options) => {
           assert(!options.keepInView, "O cartão não deve repor o mapa recursivamente.");
@@ -82,44 +97,61 @@
           popupElement = typeof content === "string" ? null : content;
           popupContent = popupElement ? popupElement.outerHTML : content;
           return this;
-        }, openOn() { return this; }, update() {} };
+        }, openOn() { return this; }, on(event, handler) { if (event === "remove") popupRemoved = handler; return this; }, update() {} };
         },
       };
       const air = initCamsAirQuality(map, L);
+      assert(requests.length === 0 && rectangles.length === 0, "CAMS não deve carregar antes de ser selecionado");
+      air.setVisible(true);
+      air.setVisible(false);
+      releaseIndex();
       for (let i = 0; i < 100 && !get("air-status").textContent.includes("Último dia"); i++) {
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
       assert(get("air-status").textContent.includes("Último dia"), "Carregamento CAMS falhou");
+      await nextFrame();
+      assert(rectangles.length === 0, "A camada não deve ser desenhada após sair da análise durante o carregamento");
+      air.setVisible(true);
+      air.setVisible(false);
+      await nextFrame();
+      assert(rectangles.length === 0, "O desenho pendente deve ser cancelado ao sair da análise");
+      air.setVisible(true);
+      get("air-product-smoke").click();
+      get("air-product-pm25").click();
+      await nextFrame();
+      assert(rectangles.length === 3, "Somente a última camada selecionada deve ser desenhada");
+      assert(requests.filter((url) => url === "./data/cams_analises/pm25.json").length === 1,
+        "Reabrir a análise não deve repetir o download dos produtos inalterados");
       assert(get("air-product-pm25").textContent === "CONCENTRAÇÃO DE PM2,5" &&
         get("air-product-smoke").textContent === "CORREDOR DE FUMAÇA",
       "Seletores de produtos devem conter apenas seus nomes");
-      const bands = [...get("air-map-legend-content").querySelectorAll(".air-pm25-band")];
+      const bands = [...get("air-map-legend-content").querySelectorAll(".polo-legend__segment")];
       assert(bands.length === 5 &&
-        bands.map((band) => band.querySelector(".air-pm25-band-start").textContent).join(",") === "0,25,50,75,125" &&
-        bands.map((band) => band.querySelector(".air-pm25-band-label").textContent).join(",") === "Bom,Moderado,Ruim,Muito ruim,Péssimo" &&
+        bands.map((band) => band.querySelector("strong").textContent).join(",") === "Bom,Moderado,Ruim,Muito ruim,Péssimo" &&
         bands[0].getAttribute("aria-label").includes("menos de 25") &&
         bands[4].getAttribute("aria-label").includes("≥125"), "Legenda de PM2,5 incorreta");
       assert(rectangles[0].fillColor === "#facc15" && rectangles[1].fillColor === "#4ade80",
         "Cores do mapa não correspondem à legenda");
-      air.setVisible(true);
       click({ latlng: { lat: -0.05, lng: -60.02 } });
       assert(get("air-location-name").textContent === "Município teste · Amazonas", "Local incorreto");
       assert(get("air-location-coordinates").textContent.includes("-0.0500°, -60.0200°"), "Coordenadas incorretas");
       assert(get("air-location-value").textContent.includes("25.0 µg/m³ · Moderado"), "Valor ou classificação incorreta");
       assert(get("air-location-values").textContent.includes("Indisponível"), "Ausência não identificada na tabela");
-      assert(popupContent.includes("Variação em relação ao dia anterior indisponível") &&
+      assert(get("air-location-comparison").textContent.includes("Variação em relação ao dia anterior indisponível") &&
         get("air-location-history").textContent.includes("14/15 dias válidos") && popupContent.includes("3 de 5 dias (60,0%)") &&
-        popupContent.includes("1,7× referência OMS"),
+        get("air-location-comparison").textContent.includes("1,7× referência OMS"),
       "Dados parciais ou frequência de fumaça incorretos no cartão");
       assert(get("air-location-history").querySelectorAll(".cams-popup-bar-item").length === 8 &&
         get("air-location-history").querySelector(".cams-popup-bar-instant").parentElement.parentElement.dataset.category === "ruim" &&
         get("air-location-history").textContent.includes("55,0") && get("air-location-history").textContent.includes("instantânea às 12:00") &&
         get("air-location-history").textContent.includes("não é média diária"), "Previsão instantânea de hoje incorreta");
       await new Promise((resolve) => setTimeout(resolve, 0));
-      assert(popupElement.querySelector(".cams-hourly-status").textContent.includes("12,5 µg/m³") &&
+      assert(popupElement.querySelector(".cams-hourly-mean").textContent.includes("18,5 µg/m³") &&
+        popupElement.querySelector(".cams-popup-category").textContent.includes("Bom · indicativo") &&
+        popupElement.querySelector(".cams-hourly-status").textContent.includes("12 estimativas") &&
         popupElement.querySelector(".cams-hourly-line") &&
-        popupElement.querySelectorAll(".cams-hourly-chart tbody tr").length === 24 &&
-        !popupElement.querySelector(".cams-popup-bars"), "Gráfico horário ou média das 24 estimativas incorreto");
+        popupElement.querySelectorAll(".cams-hourly-chart tbody tr").length === 47 &&
+        !popupElement.querySelector(".cams-popup-bars"), "Gráfico horário ou média das 12 estimativas incorreto");
       assert(!popupContent.includes("Estimativa de célula, não medição no ponto") &&
         popupContent.includes("Coordenadas do clique") && popupContent.includes("-0.0500°, -60.0200°"),
       "Apresentação das coordenadas incorreta");
@@ -142,28 +174,51 @@
       delete navigator.clipboard;
       payloads["./data/cams_analises/pm25.json"].days[13].values[0] = 14;
       click({ latlng: { lat: -0.05, lng: -60.02 } });
-      assert(popupContent.includes("+11,0 µg/m³") && get("air-location-history").textContent.includes("mín. 1,0") &&
+      assert(get("air-location-comparison").textContent.includes("+11,0 µg/m³") && get("air-location-history").textContent.includes("mín. 1,0") &&
         get("air-location-history").textContent.includes("máx. 25,0") && get("air-location-history").textContent.includes("média 8,7") &&
         get("air-location-history").querySelectorAll(".cams-popup-bar-item").length === 8,
       "Variação, resumo ou gráfico incorretos");
       payloads["./data/cams_analises/pm25.json"].days[13].values[0] = 30;
       payloads["./data/cams_analises/smoke.json"].windows[1].end = "2026-12-12";
       click({ latlng: { lat: -0.05, lng: -60.02 } });
-      assert(popupContent.includes("-5,0 µg/m³") && popupContent.includes("Indisponível para os mesmos 5 dias"),
+      assert(get("air-location-comparison").textContent.includes("-5,0 µg/m³") && popupContent.includes("Indisponível para os mesmos 5 dias"),
         "Variação negativa ou janela de fumaça divergente incorreta");
       click({ latlng: { lat: -0.05, lng: -59.6 } });
       await new Promise((resolve) => setTimeout(resolve, 0));
       assert(get("air-location-value").textContent.includes("valor indisponível") &&
         popupContent.includes("Indisponível para os mesmos 5 dias") &&
         get("air-location-history").textContent.includes("Hoje: estimativa instantânea indisponível") &&
-        popupElement.querySelector(".cams-hourly-status").textContent.includes("0/24"), "Seleção anterior ou valor ausente incorreto");
+        popupElement.querySelector(".cams-hourly-status").textContent.includes("0/12") &&
+        popupElement.querySelector(".cams-hourly-mean").textContent === "Indisponível", "Seleção anterior ou valor ausente incorreto");
       get("air-product-smoke").click();
       assert(get("air-location-section").hidden &&
-        get("air-map-legend-content").textContent.includes("Frequência de corredor"),
+        get("air-map-legend-content").textContent.includes("CORREDOR DE FUMAÇA"),
       "Consulta PM2,5 ou legenda incorreta no produto de fumaça");
+      const smokeBands = [...get("air-map-legend-content").querySelectorAll(".polo-legend__segment")];
+      assert(smokeBands.map((band) => band.textContent).join(",") === "0%,>0–<25%,25–<50%,50–<75%,≥75%",
+        "A legenda deve mostrar os limites reais da fumaça.");
+      const smokeWindow = payloads["./data/cams_analises/smoke.json"].windows[0];
+      const originalFrequency = smokeWindow.frequency_percent;
+      for (const [values, categories] of [
+        [[0, 0.1, 24.9, 25], [0, 1, 1, 2]],
+        [[49.9, 50, 74.9, 75], [2, 3, 3, 4]],
+        [[100, null, 0, 25], [4, 0, 2]],
+      ]) {
+        smokeWindow.frequency_percent = values;
+        const start = rectangles.length;
+        get("air-product-smoke").click();
+        await nextFrame();
+        const pixels = rectangles.slice(start);
+        assert(pixels.length === categories.length && pixels.every((pixel, i) => {
+          const swatch = document.createElement("span");
+          swatch.style.background = smokeBands[categories[i]].style.getPropertyValue("--class-color");
+          return pixel.fillColor === swatch.style.background;
+        }), `Cores da fumaça divergentes da legenda para ${values.join(",")}`);
+      }
+      smokeWindow.frequency_percent = originalFrequency;
       get("air-product-pm25").click();
       assert(!get("air-location-section").hidden &&
-        get("air-map-legend-content").querySelectorAll(".air-pm25-band").length === 5,
+        get("air-map-legend-content").querySelectorAll(".polo-legend__segment").length === 5,
       "Consulta ou legenda PM2,5 não restaurada");
       assert(get("air-location-values").rows.length === 15, "Tabela diária não disponível");
       for (const [offset, value] of [0, 25, 50, 75, 125, null, 24.9].entries()) {
@@ -183,18 +238,27 @@
       assert(get("air-location-history").textContent.includes("Hoje: estimativa instantânea indisponível"),
         "Previsão futura não pode ser apresentada como última hora");
       payloads["./data/cams_analises/hourly.json"].frames[0].values[0] = null;
+      click({ latlng: { lat: -0.05, lng: -60.02 } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert(popupElement.querySelector(".cams-hourly-mean").textContent.includes("18,5 µg/m³"),
+        "Lacunas fora das últimas 12 horas não devem afetar a média.");
       payloads["./data/cams_analises/hourly.json"].frames[12].values[0] = null;
       click({ latlng: { lat: -0.05, lng: -60.02 } });
       await new Promise((resolve) => setTimeout(resolve, 0));
-      assert(popupElement.querySelector(".cams-hourly-status").textContent.includes("22/24") &&
+      assert(popupElement.querySelector(".cams-hourly-status").textContent.includes("11/12") &&
+        popupElement.querySelector(".cams-hourly-mean").textContent === "Indisponível" &&
         popupElement.querySelector(".cams-hourly-chart tbody").textContent.includes("Indisponível") &&
         (popupElement.querySelector(".cams-hourly-line").getAttribute("d").match(/M/g) || []).length === 2,
         "Média parcial ou horário ausente apresentado como completo");
       payloads["./data/cams_analises/hourly.json"].frames[23].time_utc = "2026-12-14T17:00:00Z";
       click({ latlng: { lat: -0.05, lng: -60.02 } });
       await new Promise((resolve) => setTimeout(resolve, 0));
-      assert(popupElement.querySelector(".cams-hourly-status").textContent.includes("21/24"),
-        "Previsão futura incluída na média ou no gráfico");
+      assert(popupElement.querySelector(".cams-hourly-status").textContent.includes("10/12"),
+        "Previsão futura não pode entrar na média das 12 horas.");
+      assert(popupElement.querySelector(".cams-hourly-now") &&
+        popupElement.querySelectorAll(".cams-hourly-forecast-dots circle").length === 1 &&
+        [...popupElement.querySelectorAll(".cams-hourly-chart tbody tr")].at(24).cells[1].textContent === "Previsão",
+        "O gráfico deve marcar agora e identificar o horário futuro como previsão.");
       for (const [values, categories] of [
         [[0, 24.9, 25, 49.9], [0, 0, 1, 1]],
         [[50, 74.9, 75, 124.9], [2, 2, 3, 3]],
@@ -203,17 +267,83 @@
         payloads["./data/cams_analises/pm25.json"].days.at(-1).values = values;
         const start = rectangles.length;
         get("air-product-pm25").click();
+        await nextFrame();
         const pixels = rectangles.slice(start);
         assert(pixels.length === categories.length && pixels.every((pixel, i) => {
           const swatch = document.createElement("span");
           swatch.style.background = pixel.fillColor;
-          return swatch.style.background === bands[categories[i]].style.background;
+          const legendSwatch = document.createElement("span");
+          legendSwatch.style.background = bands[categories[i]].style.getPropertyValue("--class-color");
+          return swatch.style.background === legendSwatch.style.background;
         }), `Cores do mapa divergentes da legenda para ${values.join(",")}`);
       }
+      click({ latlng: { lat: -0.05, lng: -60.02 } });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const nextHourly = structuredClone(payloads["./data/cams_analises/hourly.json"]);
+      nextHourly.version = 2;
+      nextHourly.frames[23].time_utc = "2026-12-14T16:00:00Z";
+      nextHourly.frames.shift();
+      nextHourly.frames.push({ time_utc: "2026-12-14T17:00:00Z", cycle_utc: "2026-12-13T00:00:00Z",
+        values: [42, null, 0, 0] });
+      nextHourly.frames.push({ time_utc: "2026-12-14T18:00:00Z", cycle_utc: "2026-12-13T00:00:00Z",
+        values: [1000, null, 0, 0] });
+      payloads["./data/cams_analises/indice.json"].products.hourly_pm25 = "hourly-next.json";
+      fixedNow += 3600000;
+      assert(intervals.size === 1, "Deve haver apenas uma verificação enquanto o gráfico estiver aberto.");
+      await [...intervals.values()][0]();
+      assert(popupElement.querySelector(".cams-hourly-status").textContent.includes("indisponível"),
+        "A falha ao carregar o novo produto deve ser informada.");
+      payloads["./data/cams_analises/hourly-next.json"] = nextHourly;
+      await [...intervals.values()][0]();
+      assert(popupElement.querySelector(".cams-hourly-chart tbody").textContent.includes("42,0"),
+        "O gráfico aberto deve atualizar quando um novo produto horário for publicado.");
+      assert(popupElement.querySelector(".cams-hourly-forecast").getAttribute("d").includes("L") &&
+        popupElement.querySelector(".cams-hourly-mean").textContent.includes("20,9 µg/m³"),
+        "A previsão deve usar linha separada e não afetar a média passada.");
+      map.closePopup();
+      assert(intervals.size === 1, "A verificação do mapa deve continuar após fechar o gráfico.");
+      const newDaily = structuredClone(payloads["./data/cams_analises/pm25.json"]);
+      newDaily.days.push({ date: "2026-12-14", values: [75, null, 0, 0] });
+      payloads["./data/cams_analises/pm25-next.json"] = newDaily;
+      const newInstant = structuredClone(payloads["./data/cams_analises/instant.json"]);
+      newInstant.time_utc = "2026-12-15T17:00:00Z";
+      newInstant.values[0] = 80;
+      payloads["./data/cams_analises/instant-next.json"] = newInstant;
+      payloads["./data/cams_analises/indice.json"].products.pm25 = "pm25-next.json";
+      payloads["./data/cams_analises/indice.json"].products.instant = "instant-next.json";
+      payloads["./data/cams_analises/indice.json"].last_complete_day = "2026-12-14";
+      fixedNow += 24 * 3600000;
+      const beforeDaily = rectangles.length;
+      await [...intervals.values()][0]();
+      await nextFrame();
+      assert(rectangles.slice(beforeDaily).some((pixel) => pixel.fillColor === "#f87171") &&
+        get("air-location-value").textContent.includes("2026-12-14: 75.0 µg/m³") &&
+        get("air-location-history").textContent.includes("80,0") &&
+        get("air-status").textContent.includes("2026-12-14"),
+        "Novo dia e estimativa de hoje devem atualizar mapa e detalhe mesmo com o gráfico fechado.");
+      payloads["./data/cams_analises/indice.json"].products.pm25 = "pm25-missing.json";
+      await [...intervals.values()][0]();
+      assert(get("air-status").textContent.includes("Não foi possível verificar atualizações") &&
+        get("air-location-value").textContent.includes("75.0 µg/m³"),
+        "Falha na atualização deve preservar os dados e informar o erro.");
+      payloads["./data/cams_analises/indice.json"].products.pm25 = "pm25-next.json";
+      await [...intervals.values()][0]();
+      assert(!get("air-status").textContent.includes("Não foi possível verificar atualizações"),
+        "Uma verificação bem-sucedida deve limpar o aviso anterior.");
+      click({ latlng: { lat: -0.05, lng: -60.02 } });
+      get("air-product-smoke").click();
+      assert(intervals.size === 1, "A verificação deve continuar para o produto de fumaça.");
+      const requestCount = requests.length;
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      await [...intervals.values()][0]();
+      assert(requests.length === requestCount, "A aba oculta não deve consultar atualizações.");
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      air.setVisible(false);
+      assert(intervals.size === 0, "A verificação deve parar ao sair da análise.");
       delete payloads["./data/cams_analises/indice.json"].products.hourly_pm25;
       const legacyAir = initCamsAirQuality(map, L);
-      await new Promise((resolve) => setTimeout(resolve, 10));
       legacyAir.setVisible(true);
+      await new Promise((resolve) => setTimeout(resolve, 10));
       click({ latlng: { lat: -0.05, lng: -60.02 } });
       await new Promise((resolve) => setTimeout(resolve, 0));
       assert(popupElement.querySelector(".cams-hourly-status").textContent.includes("Série horária ainda não publicada") &&

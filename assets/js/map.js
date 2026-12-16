@@ -1,14 +1,15 @@
 import { DISTRIBUTION_LEGEND, hexAt, hexCenter, hexVertices } from "./grid.js?v=6";
 import { prioritizeHexClicks } from "./anomaly-interaction.js";
-import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=73";
-import { initThermalAnomaly } from "./thermal-anomaly.js?v=33";
+import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=74";
+import { initThermalAnomaly, THERMAL_LEGEND_COLORS } from "./thermal-anomaly.js?v=34";
 import { initTimeZone } from "./time-zone.js";
 import { initLayersManager } from "./layers-manager.js?v=59";
 import { SOUTH_AMERICA_BOUNDS } from "./wind-layer.js?v=4";
 import { initLocationControl } from "./location-control.js?v=1";
 import { initGeoPdfExport } from "./geopdf.js?v=4";
-import { initPriorityAreas } from "./priority-areas.js?v=16";
-import { initCamsAirQuality } from "./cams-air-quality.js?v=18";
+import { initPriorityAreas, PRIORITY_PERIMETER, PRIORITY_SYMBOL_RADIUS_METERS } from "./priority-areas.js?v=17";
+import { initCamsAirQuality } from "./cams-air-quality.js?v=24";
+import { renderMapLegend } from "./map-legend.js?v=1";
 import { dailyBackground } from "./card-sparkline.js";
 
 const $ = (id) => document.getElementById(id);
@@ -394,6 +395,8 @@ function init() {
     maxBounds: SOUTH_AMERICA_BOUNDS,
     maxBoundsViscosity: 1,
   });
+  L.DomEvent.disableClickPropagation($("map-legend-panel"));
+  L.DomEvent.disableScrollPropagation($("map-legend-panel"));
   const basemapAttribution = 'Tiles &copy; Esri, HERE, Garmin, <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, and the GIS user community';
   const basemapLayers = [];
   for (const layer of ["World_Dark_Gray_Base", "World_Dark_Gray_Reference"]) {
@@ -456,6 +459,34 @@ function init() {
   let analysisOpacity = 1;
   let visibleAnomalyColors = new Set(DISTRIBUTION_LEGEND.map((item) => item.color));
   const cellSide = 25000;
+  renderMapLegend($("anomaly-map-legend"), {
+    title: "COMPARAÇÃO LOCAL", subtitle: `Células de ${cellSide * 2 / 1000} km`,
+    description: "Ausência de cor não indica ausência de fogo. Resultado exploratório, não mede área queimada.",
+    classes: DISTRIBUTION_LEGEND.map(({ color, label }) => ({ color, label })),
+  });
+  renderMapLegend($("thermal-map-legend"), {
+    title: "ANOMALIA TÉRMICA", subtitle: "GOES-19",
+    description: "Indica áreas com temperatura de superfície elevada, NÃO focos de calor/queimadas individuais. As anomalias sem detecção na hora mais recente perdem opacidade conforme a idade.",
+    warning: { short: "Não representa focos individuais", full: "Indica áreas com temperatura de superfície elevada, NÃO focos de calor/queimadas individuais." },
+    classes: [
+      { color: THERMAL_LEGEND_COLORS.active, label: "Ativa", secondary: "Na hora mais recente", kind: "dot",
+        fullLabel: "Ativa na hora mais recente", symbolColor: THERMAL_LEGEND_COLORS.active, symbolBorder: `1px solid ${THERMAL_LEGEND_COLORS.outline}` },
+      { color: THERMAL_LEGEND_COLORS.inactive, label: "Sem detecção na hora mais recente", secondary: "Transparência conforme a idade",
+        kind: "opacity-dots", symbolColor: THERMAL_LEGEND_COLORS.inactive },
+    ],
+  });
+  renderMapLegend($("priority-map-legend"), {
+    title: "ÁREAS PRIORITÁRIAS", subtitle: "Experimental · Faixas de 24h",
+    description: `Faixas de 24h antes do foco mais recente da área. Aro ilustrativo de ${PRIORITY_SYMBOL_RADIUS_METERS * 2} m; aproxime para ler os números. Não representa perímetro de incêndio nem ausência de fogo fora das áreas.`,
+    classes: [
+      { color: PRIORITY_PERIMETER.color, symbolColor: PRIORITY_PERIMETER.outline, kind: "perimeter",
+        label: "Perímetro de atenção", control: { id: "priority-legend-toggle" } },
+      ...Array.from({ length: 7 }, (_, index) => ({
+        color: `var(--priority-day-${index + 1})`, label: String(index + 1), kind: "day",
+        fullLabel: `${index + 1}: ${index * 24} a menos de ${(index + 1) * 24} horas antes do foco mais recente da área`,
+      })),
+    ],
+  });
   const cellColor = (values) => DISTRIBUTION_LEGEND[
     { atipico: 0, atipico_recorde: 1, normal: 2, sem_historico: 3 }[values.veredito]
   ].color;

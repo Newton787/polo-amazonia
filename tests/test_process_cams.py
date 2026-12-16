@@ -12,6 +12,7 @@ import pytest
 from netCDF4 import Dataset, date2num
 
 from scripts.process_cams import build
+from scripts.update_cams_hourly import advance_hourly
 
 
 def create_inputs(root, start, cycles, smoke_by_cycle=None, missing=False, precision="f4"):
@@ -105,13 +106,38 @@ def test_instant_product_excludes_future_forecasts_and_incomplete_day(tmp_path):
     assert instant["values"][0] is None
     assert instant["values"][1] == pytest.approx(10)
     hourly = load_product(output, index, "hourly_pm25")
-    assert len(hourly["frames"]) == 24
+    assert hourly["version"] == 2 and len(hourly["frames"]) == 29
     assert hourly["frames"][0]["time_utc"] == "2026-01-01T19:00:00Z"
-    assert hourly["frames"][-1]["time_utc"] == instant["time_utc"]
-    assert hourly["frames"][-1]["values"][0] is None
+    assert hourly["frames"][23]["time_utc"] == instant["time_utc"]
+    assert hourly["frames"][23]["values"][0] is None
+    assert hourly["frames"][-1]["time_utc"] == "2026-01-02T23:00:00Z"
+    assert all(frame["cycle_utc"] <= instant["time_utc"] for frame in hourly["frames"])
     assert index["last_complete_day"] == "2026-01-01"
     assert [day["date"] for day in load_product(output, index, "pm25")["days"]] == ["2026-01-01"]
     assert build(inputs, output, as_of=as_of) == index
+
+
+def test_hourly_update_reuses_forecasts_without_recalculating_daily_products(tmp_path):
+    inputs, output = tmp_path / "input", tmp_path / "output"
+    create_inputs(inputs, dt.datetime(2026, 1, 1), 3)
+    initial = build(inputs, output, as_of=dt.datetime(2026, 1, 2, 18, 30, tzinfo=dt.timezone.utc))
+    as_of = dt.datetime(2026, 1, 2, 20, 15, tzinfo=dt.timezone.utc)
+    assert advance_hourly(output, as_of)
+    updated = json.loads((output / "indice.json").read_text(encoding="utf-8"))
+    assert updated["products"]["pm25"] == initial["products"]["pm25"]
+    assert updated["products"]["smoke"] == initial["products"]["smoke"]
+    assert updated["hourly_files"] == initial["hourly_files"]
+    assert updated["last_complete_day"] == initial["last_complete_day"]
+    assert load_product(output, updated, "instant")["time_utc"] == "2026-01-02T20:00:00Z"
+    hourly = load_product(output, updated, "hourly_pm25")["frames"]
+    assert len(hourly) == 27 and hourly[23]["time_utc"] == "2026-01-02T20:00:00Z"
+    assert hourly[-1]["time_utc"] == "2026-01-02T23:00:00Z"
+    assert not advance_hourly(output, as_of)
+    assert not advance_hourly(output, dt.datetime(2026, 1, 7, tzinfo=dt.timezone.utc))
+    assert json.loads((output / "indice.json").read_text(encoding="utf-8")) == updated
+    rebuilt = build(inputs, output, as_of=as_of)
+    assert load_product(output, rebuilt, "instant")["time_utc"] == "2026-01-02T20:00:00Z"
+    assert rebuilt["products"]["pm25"] == initial["products"]["pm25"]
 
 
 def test_day_with_24_forecasts_is_not_complete_before_local_midnight(tmp_path):

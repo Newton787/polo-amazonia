@@ -1,6 +1,7 @@
 import { fireAgeBand, fireDisplayAgeBand, FIRE_AGE_BANDS, FIRE_DISPLAY_AGE_BANDS } from "./fire-age.js?v=4";
 import { initEvolucaoFocos } from "./fire-trend.js?v=14";
 import { formatDateTime, getTimeZone, onTimeZoneChange } from "./time-zone.js";
+import { renderMapLegend } from "./map-legend.js?v=1";
 
 export const AMAZONIA_BOUNDS = [[-18.5, -74.5], [6.5, -43.0]];
 
@@ -105,27 +106,31 @@ export function initOperationalFires(map, L) {
   const satelliteButtons = [...document.querySelectorAll("[data-fire-satellite]")];
   const visualizationButtons = [...document.querySelectorAll("[data-fire-visualization]")];
   const ageLegend = $("fire-age-visual-legend");
-  const ageScale = ageLegend.querySelector(".fire-age-scale");
-  for (const element of document.querySelectorAll(".fire-visual-legend-heading p, .fire-kernel-labels, .fire-age-scale")) {
-    element.addEventListener("keydown", (event) => {
-      if (event.target !== element || element.scrollWidth <= element.clientWidth ||
-          (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
-      event.preventDefault();
-      element.scrollLeft += event.key === "ArrowRight" ? 120 : -120;
-    });
-  }
-  for (const band of FIRE_DISPLAY_AGE_BANDS) {
-    const item = document.createElement("li");
-    const symbol = document.createElement("i");
-    symbol.style.borderColor = band.color;
-    symbol.setAttribute("aria-hidden", "true");
-    item.setAttribute("aria-label", band.label);
-    item.title = band.label;
-    item.append(symbol, band.legend);
-    ageScale.append(item);
-  }
+  const compactBands = ["<6h", "6–12h", "12–24h", "1–3d", "3–7d", "7–15d", "15–30d", "30–90d"];
+  renderMapLegend($("fire-point-legend"), {
+    title: "IDADE DA DETECÇÃO", subtitle: "Focos · Faixas exclusivas",
+    description: "Faixas exclusivas de idade em relação à última atualização disponível. Ative ou desative cada faixa no mapa; as contagens não são alteradas.",
+    scaleClass: "fire-legend", scaleLabel: "Faixas de idade da detecção",
+    classes: FIRE_AGE_BANDS.map((band, index) => ({
+      label: compactBands[index], overline: index ? "Faixa" : "Menos de",
+      fullLabel: `${band.label}${band.key === "90d" ? " · opacidade de 65% no mapa" : ""}`,
+      color: `var(--fire-${band.key})`, control: { fireBand: band.key },
+    })),
+  });
+  renderMapLegend(ageLegend, {
+    title: "IDADE DOS FOCOS", subtitle: "Aros · Detecção recente",
+    description: "Aro ilustrativo; não representa área queimada. Idade em relação à última atualização disponível. Filtre as faixas em Camadas ativas.",
+    classes: FIRE_DISPLAY_AGE_BANDS.map((band, index) => ({
+      label: index === 0 ? "<6h" : band.symbol, fullLabel: band.label, color: band.color, kind: "ring",
+    })),
+  });
   const rampStops = kernelColors.map(([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, ${a / 255})`);
-  document.querySelector(".fire-kernel-ramp").style.background = `linear-gradient(to right, ${rampStops.join(", ")})`;
+  renderMapLegend($("fire-kernel-legend"), {
+    title: "KERNEL · RAIO DE 0,2°", subtitle: "Intensidade acumulada",
+    description: "Ausência de cor não indica ausência de focos. Não representa área queimada. Kernel quártico, valores somados por foco; intensidades baixas podem ser pouco visíveis. A resolução e a aparência podem diferir do QGIS. Filtre as faixas em Camadas ativas.",
+    ramp: { gradient: `linear-gradient(90deg, ${rampStops.join(", ")})`, min: "Baixa", max: "1.000+", maxNote: "ou mais",
+      label: "Intensidade relativa do kernel, de baixa a 1.000 ou mais" },
+  });
   const ucSphereButtons = [...document.querySelectorAll("[data-uc-sphere]")];
   const status = $("fires-status");
   const territoryStatus = $("territory-status");

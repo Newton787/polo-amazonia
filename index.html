@@ -9,7 +9,7 @@
   <link rel="icon" href="./assets/img/polo-amazonia-icon.png?v=2" type="image/png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-  <link rel="stylesheet" href="./assets/css/style.css?v=183">
+  <link rel="stylesheet" href="./assets/css/style.css?v=185">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.12.1/proj4.js"
@@ -17,7 +17,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"
     integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
   <script defer src="./assets/js/welcome.js?v=1"></script>
-  <script type="module" src="./assets/js/map.js?v=207"></script>
+  <script type="module" src="./assets/js/map.js?v=213"></script>
 </head>
 <body>
   <header class="topbar">
@@ -108,62 +108,14 @@
           <div id="map-legend-content" role="tabpanel" aria-label="Legenda da inteligência territorial">
             <div id="territorial-map-legends">
               <section id="fire-map-legend" class="fire-map-legend" aria-label="Legenda dos focos de calor">
-                <div id="fire-kernel-legend" class="fire-kernel-legend" hidden>
-                  <div class="fire-visual-legend-heading">
-                    <h2>KERNEL · RAIO DE 0,2°</h2>
-                    <p tabindex="0">Ausência de cor não indica ausência de focos. Não representa área queimada. Kernel quártico, valores somados por foco; intensidades baixas podem ser pouco visíveis. A resolução e a aparência podem diferir do QGIS. Filtre as faixas em Camadas ativas.</p><span aria-hidden="true">↔</span>
-                  </div>
-                  <div class="fire-kernel-labels" tabindex="0" aria-label="Intensidade relativa do kernel, de baixa a 1.000 ou mais">
-                    <span>Baixa</span><div class="fire-kernel-ramp" aria-hidden="true"></div><span>1.000 ou mais</span>
-                  </div>
-                </div>
-                <div id="fire-age-visual-legend" class="fire-age-visual-legend" hidden>
-                  <div class="fire-visual-legend-heading">
-                    <h2>IDADE DOS FOCOS · AROS</h2>
-                    <p tabindex="0">Aro ilustrativo; não representa área queimada. Idade em relação à última atualização disponível. Filtre as faixas em Camadas ativas.</p><span aria-hidden="true">↔</span>
-                  </div>
-                  <ul class="fire-legend fire-age-scale" tabindex="0" aria-label="Cores dos aros por idade do foco. Deslize ou use as setas para visualizar todas."></ul>
-                </div>
-                <div id="fire-point-legend">
-                  <h2 id="fire-legend-heading"><span id="fire-legend-title">IDADE DA DETECÇÃO · FAIXAS EXCLUSIVAS</span><span class="legend-scroll-hint" aria-hidden="true">Deslize →</span></h2>
-                  <ul class="fire-legend" tabindex="0" aria-label="Faixas de idade da detecção. Ative ou desative cada faixa; deslize ou use as setas para visualizar todas.">
-                    <li><button type="button" data-fire-band="6h" aria-pressed="true"><i class="age-6h" aria-hidden="true"></i>Menos de 6h</button></li><li><button type="button" data-fire-band="12h" aria-pressed="true"><i class="age-12h" aria-hidden="true"></i>6h a menos de 12h</button></li>
-                    <li><button type="button" data-fire-band="24h" aria-pressed="true"><i class="age-24h" aria-hidden="true"></i>12h a menos de 24h</button></li><li><button type="button" data-fire-band="3d" aria-pressed="true"><i class="age-3d" aria-hidden="true"></i>1d a menos de 3d</button></li>
-                    <li><button type="button" data-fire-band="7d" aria-pressed="true"><i class="age-7d" aria-hidden="true"></i>3d a menos de 7d</button></li><li><button type="button" data-fire-band="15d" aria-pressed="true"><i class="age-15d" aria-hidden="true"></i>7d a menos de 15d</button></li>
-                    <li><button type="button" data-fire-band="30d" aria-pressed="true"><i class="age-30d" aria-hidden="true"></i>15d a menos de 30d</button></li><li><button type="button" data-fire-band="90d" aria-pressed="true"><i class="age-90d" aria-hidden="true"></i>30d a menos de 90d</button></li>
-                  </ul>
-                </div>
+                <div id="fire-kernel-legend" hidden></div>
+                <div id="fire-age-visual-legend" hidden></div>
+                <div id="fire-point-legend"></div>
               </section>
-              <section id="anomaly-map-legend" class="fire-map-legend map-legend-inline anomaly-map-legend" tabindex="0" aria-label="Legenda da comparação local de focos. Deslize ou use as setas para visualizar toda a legenda." hidden>
-                <h2>COMPARAÇÃO LOCAL · CÉLULAS DE 50 KM <span class="map-legend-note">Ausência de cor não indica ausência de fogo. Resultado exploratório, não mede área queimada.</span></h2>
-                <span><i class="distribution-highlight"></i> Em anomalia</span>
-                <span><i class="distribution-record"></i> Recorde</span>
-                <span><i class="distribution-other"></i> Normal</span>
-                <span><i class="distribution-insufficient"></i> Sem histórico suficiente</span>
-              </section>
-              <section id="thermal-map-legend" class="fire-map-legend map-legend-inline thermal-map-legend" tabindex="0" aria-label="Legenda de anomalia térmica. Deslize ou use as setas para visualizar toda a legenda." hidden>
-                <h2>ANOMALIA TÉRMICA · GOES-19</h2>
-                <span><i class="thermal-active"></i> Ativa na hora mais recente</span>
-                <span><i class="thermal-inactive"></i> Sem detecção na hora mais recente · mais transparente conforme a idade</span>
-                <span class="map-legend-note"><b aria-hidden="true">⚠</b> Nota: Indica áreas com temperatura de superfície elevada, NÃO focos de calor/queimadas individuais.</span>
-              </section>
-              <section id="priority-map-legend" class="fire-map-legend map-legend-inline" tabindex="0" aria-label="Legenda das áreas prioritárias" hidden>
-                <h2>ÁREAS PRIORITÁRIAS · EXPERIMENTAL</h2>
-                <ul class="fire-legend"><li><button type="button" id="priority-legend-toggle" aria-pressed="true"><i class="priority-legend-mark" aria-hidden="true"></i> Perímetro de atenção</button></li></ul>
-                <span class="priority-age-legend" role="list" aria-label="Faixas de idade dos focos em relação ao mais recente da área">
-                  <span role="listitem" aria-label="1: 0 a menos de 24 horas"><i class="priority-age-swatch" data-priority-day="1" aria-hidden="true"></i>1</span>
-                  <span role="listitem" aria-label="2: 24 a menos de 48 horas"><i class="priority-age-swatch" data-priority-day="2" aria-hidden="true"></i>2</span>
-                  <span role="listitem" aria-label="3: 48 a menos de 72 horas"><i class="priority-age-swatch" data-priority-day="3" aria-hidden="true"></i>3</span>
-                  <span role="listitem" aria-label="4: 72 a menos de 96 horas"><i class="priority-age-swatch" data-priority-day="4" aria-hidden="true"></i>4</span>
-                  <span role="listitem" aria-label="5: 96 a menos de 120 horas"><i class="priority-age-swatch" data-priority-day="5" aria-hidden="true"></i>5</span>
-                  <span role="listitem" aria-label="6: 120 a menos de 144 horas"><i class="priority-age-swatch" data-priority-day="6" aria-hidden="true"></i>6</span>
-                  <span role="listitem" aria-label="7: 144 a menos de 168 horas"><i class="priority-age-swatch" data-priority-day="7" aria-hidden="true"></i>7</span>
-                </span>
-                <span class="map-legend-note">Faixas de 24h antes do foco mais recente da área. Aro ilustrativo de 375 m; aproxime para ler os números.</span>
-                <span class="map-legend-note">Não representa perímetro de incêndio nem ausência de fogo fora das áreas.</span>
-              </section>
-              <section id="air-map-legend" class="fire-map-legend map-legend-inline" tabindex="0" aria-label="Legenda de qualidade do ar" hidden>
-                <h2>QUALIDADE DO AR · CAMS GLOBAL</h2>
+              <section id="anomaly-map-legend" class="fire-map-legend" aria-label="Legenda da comparação local de focos" hidden></section>
+              <section id="thermal-map-legend" class="fire-map-legend" aria-label="Legenda de anomalia térmica" hidden></section>
+              <section id="priority-map-legend" class="fire-map-legend" aria-label="Legenda das áreas prioritárias" hidden></section>
+              <section id="air-map-legend" class="fire-map-legend" aria-label="Legenda de qualidade do ar" hidden>
                 <div id="air-map-legend-content" class="air-map-legend-content">
                   <span>Carregando legenda de qualidade do ar…</span>
                 </div>
@@ -270,10 +222,6 @@
           </div>
         </div>
         <div id="air-panel" hidden>
-          <details class="air-data-info">
-            <summary>ENTENDA O DADO (QUALIDADE DO AR)</summary>
-            <p>Produtos modelados CAMS Global na grade nativa de 0,4° (~40 km). Indicam concentração estimada de PM2,5 e presença de aerossóis orgânicos e de carbono negro; não são medições pontuais de sensores locais nem diagnóstico de saúde.</p>
-          </details>
           <section class="control-section" aria-labelledby="air-products-heading">
             <div class="section-title"><h2 id="air-products-heading">PRODUTOS DO AR</h2><span id="air-period">CAMS GLOBAL</span></div>
             <div class="territory-metrics air-product-metrics" role="group" aria-label="Escolher produto de qualidade do ar">
@@ -285,6 +233,10 @@
               </button>
             </div>
             <p id="air-status" class="status-message" role="status" aria-live="polite">Carregando análises CAMS…</p>
+            <details class="fire-info">
+              <summary aria-label="Informações sobre qualidade do ar">info</summary>
+              <p>Produtos modelados CAMS Global na grade nativa de 0,4° (~40 km). Indicam concentração estimada de PM2,5 e presença de aerossóis orgânicos e de carbono negro; não são medições pontuais de sensores locais nem diagnóstico de saúde.</p>
+            </details>
           </section>
           <section class="control-section" id="air-location-section" aria-labelledby="air-location-heading">
             <div class="section-title"><h2 id="air-location-heading">LOCAL CONSULTADO</h2><span>PM2,5</span></div>
@@ -293,6 +245,7 @@
               <p id="air-location-name" class="air-location-name"></p>
               <p id="air-location-coordinates" class="status-message"></p>
               <p id="air-location-value" class="air-location-value"></p>
+              <p id="air-location-comparison" class="status-message"></p>
               <p class="status-message">Média diária modelada da célula CAMS mais próxima, não uma medição no ponto. Horário de Manaus (UTC-4).</p>
               <details class="trend-details">
                 <summary>Faixas da classificação</summary>

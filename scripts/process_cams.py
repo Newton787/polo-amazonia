@@ -23,7 +23,7 @@ WINDOWS = (3, 5, 15, 30, 45)
 RETENTION_DAYS = 90
 THRESHOLD = 0.15
 HOURLY_NAME = re.compile(r"^horas/(\d{4}-\d{2}-\d{2})-([0-9a-f]{64})\.json\.gz$")
-PRODUCT_NAME = re.compile(r"^(pm25_diario|frequencia_fumaca|pm25_instantaneo|pm25_24h)-([0-9a-f]{64})\.json$")
+PRODUCT_NAME = re.compile(r"^(pm25_diario|frequencia_fumaca|pm25_instantaneo|pm25_24h|pm25_instantaneo_horario|pm25_24h_horario)-([0-9a-f]{64})\.json$")
 
 
 def json_bytes(payload):
@@ -69,24 +69,36 @@ def store_product(output, prefix, payload):
     return name
 
 
-def store_instant_product(output, frame):
-    return store_product(output, "pm25_instantaneo", {
+def store_instant_product(output, frame, prefix="pm25_instantaneo"):
+    return store_product(output, prefix, {
         "version": 1, "unit": "µg/m³", "time_utc": utc_text(frame.time),
         "cycle_utc": utc_text(frame.cycle), "values": values_json(frame.values[0], 2),
     })
 
 
-def store_hourly_pm25_product(output, frames):
-    end = frames[-1].time
-    recent = [frame for frame in frames if end - dt.timedelta(hours=24) < frame.time <= end]
-    return store_product(output, "pm25_24h", {
-        "version": 1, "unit": "µg/m³",
+def store_hourly_pm25_product(output, frames, prefix="pm25_24h", as_of=None):
+    as_of = as_of or frames[-1].time
+    if as_of.utcoffset() is None:
+        raise ValueError("O horário de processamento CAMS precisa de fuso.")
+    current = as_of.astimezone(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
+    recent = [frame for frame in frames
+              if current - dt.timedelta(hours=23) <= frame.time <= current + dt.timedelta(hours=23)
+              and frame.cycle <= as_of]
+    return store_product(output, prefix, {
+        "version": 2, "unit": "µg/m³",
         "frames": [{"time_utc": utc_text(frame.time), "cycle_utc": utc_text(frame.cycle),
                     "values": values_json(frame.values[0], 2)} for frame in recent],
     })
 
 
-def load_history(output, grid):
+def recent_history_dates(as_of):
+    if as_of.utcoffset() is None:
+        raise ValueError("O horário de processamento CAMS precisa de fuso.")
+    today = as_of.astimezone(MANAUS).date()
+    return {today + dt.timedelta(days=offset) for offset in range(-2, 2)}
+
+
+def load_history(output, grid, history_dates=None):
     path = output / "indice.json"
     if not path.exists():
         if (output / "horas").exists() and any((output / "horas").iterdir()):
@@ -96,14 +108,15 @@ def load_history(output, grid):
     expected = {"latitudes": grid[0].tolist(), "longitudes": grid[1].tolist()}
     if index.get("version") != 1 or index.get("grid") != expected:
         raise ValueError("Versão ou grade do histórico incompatível.")
-    prefixes = {"pm25": "pm25_diario", "smoke": "frequencia_fumaca",
-                "instant": "pm25_instantaneo", "hourly_pm25": "pm25_24h"}
+    prefixes = {"pm25": ("pm25_diario",), "smoke": ("frequencia_fumaca",),
+                "instant": ("pm25_instantaneo", "pm25_instantaneo_horario"),
+                "hourly_pm25": ("pm25_24h", "pm25_24h_horario")}
     for kind in index["products"]:
         if kind not in prefixes:
             raise ValueError(f"Produto CAMS desconhecido: {kind}.")
         name = index["products"][kind]
         match = PRODUCT_NAME.fullmatch(name)
-        if not match or match.group(1) != prefixes[kind]:
+        if not match or match.group(1) not in prefixes[kind]:
             raise ValueError("Nome de produto CAMS inválido no índice.")
         if hashlib.sha256((output / name).read_bytes()).hexdigest() != match.group(2):
             raise ValueError(f"Produto CAMS corrompido: {name}.")
@@ -117,6 +130,8 @@ def load_history(output, grid):
             raise ValueError("Caminho horário CAMS inválido ou duplicado no índice.")
         date = dt.date.fromisoformat(match.group(1))
         dates.add(match.group(1))
+        if history_dates is not None and date not in history_dates:
+            continue
         raw = gzip.decompress((output / "horas" / Path(name).name).read_bytes())
         if hashlib.sha256(raw).hexdigest() != match.group(2):
             raise ValueError(f"Histórico horário CAMS corrompido: {name}.")
@@ -215,7 +230,7 @@ def build(input_dir, output, as_of=None):
     for key, prefix, payload in (("pm25", "pm25_diario", pm25), ("smoke", "frequencia_fumaca", smoke)):
         products[key] = store_product(output, prefix, payload)
     products["instant"] = store_instant_product(output, elapsed_frames[-1])
-    products["hourly_pm25"] = store_hourly_pm25_product(output, elapsed_frames)
+    products["hourly_pm25"] = store_hourly_pm25_product(output, frames, as_of=as_of)
     index = {"version": 1, "grid": common["grid"], "last_complete_day": end.isoformat(),
              "retention_days": RETENTION_DAYS, "products": products, "hourly_files": hourly_files}
     write_json(output / "indice.json", index)
