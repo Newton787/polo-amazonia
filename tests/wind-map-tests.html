@@ -16,7 +16,7 @@
   <output id="result">RUNNING</output>
   <div id="map"></div>
   <script type="module">
-    import { createWindLayer, SOUTH_AMERICA_BOUNDS } from "../assets/js/wind-layer.js?v=4";
+    import { createWindLayer, SOUTH_AMERICA_BOUNDS } from "../assets/js/wind-layer.js?v=6";
 
     const result = document.getElementById("result");
     const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -46,6 +46,25 @@
           "O vento deve preencher os quatro cantos da área visível.");
       }
       checkCanvas();
+      const exportContainer = document.createElement("div");
+      exportContainer.style.width = "500px";
+      exportContainer.style.height = "400px";
+      document.body.append(exportContainer);
+      const exportMap = L.map(exportContainer, { zoomControl: false }).setView(map.getCenter(), map.getZoom());
+      const exportPane = exportMap.createPane("wind-test");
+      const originalCanvas = pane.querySelector(".wind-canvas");
+      const originalIndex = layer.index;
+      try {
+        layer.renderForExport(exportMap, 2.5);
+        const exportCanvas = exportPane.querySelector(".wind-canvas");
+        assert(exportCanvas.width === Math.round(exportContainer.clientWidth * 2.5) &&
+          exportCanvas.getContext("2d").getImageData(1, 1, 1, 1).data[3] > 0 &&
+          pane.querySelector(".wind-canvas") === originalCanvas && layer.index === originalIndex && layer.map === map,
+        "A cópia do vento deve cobrir a área ampliada sem alterar a camada original.");
+      } finally {
+        exportMap.remove();
+        exportContainer.remove();
+      }
       map.panBy([100, 60], { animate: false });
       await nextFrame();
       checkCanvas();

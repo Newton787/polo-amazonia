@@ -165,8 +165,13 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   deslocamentos automaticamente. A posição é aproximada e pode estar fora da
   área coberta pelo mapa. Ao centralizar, fornecedores de mapas e camadas podem
   receber requisições relativas à área visualizada.
-- A exportação de PDF georreferenciado captura a área visível do mapa e suas
-  camadas como imagem única em Web Mercator (EPSG:3857), incluindo referências
+- A exportação de PDF georreferenciado usa página vertical com cabeçalho POLO,
+  legenda selecionada e rodapé informativo. Um mapa isolado amplia os limites
+  geográficos para preencher toda a área cartográfica, preservando a extensão
+  visível original sem corte ou deformação e sem mudar a visualização no painel.
+  O mapa é exportado a 300 DPI no desktop e 120 DPI no celular (até 800 px);
+  a resolução das imagens de origem pode limitar os detalhes disponíveis.
+  A área ampliada é georreferenciada em Web Mercator (EPSG:3857), incluindo referências
   e data de geração. Para os mosaicos diários NASA visíveis, inclui também a
   data selecionada para o centro e o aviso sobre a cobertura. O PDF é um retrato estático, não atualiza os dados e não
   preserva camadas separadas; consulte a precisão do GPS no leitor em campo.

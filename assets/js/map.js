@@ -1,13 +1,13 @@
 import { DISTRIBUTION_LEGEND, hexAt, hexCenter, hexVertices } from "./grid.js?v=6";
 import { prioritizeHexClicks } from "./anomaly-interaction.js";
-import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=75";
+import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=77";
 import { initThermalAnomaly, THERMAL_LEGEND_COLORS } from "./thermal-anomaly.js?v=34";
 import { initTimeZone } from "./time-zone.js";
-import { initLayersManager } from "./layers-manager.js?v=59";
-import { SOUTH_AMERICA_BOUNDS } from "./wind-layer.js?v=4";
+import { initLayersManager } from "./layers-manager.js?v=61";
+import { SOUTH_AMERICA_BOUNDS } from "./wind-layer.js?v=6";
 import { initLocationControl } from "./location-control.js?v=1";
-import { initGeoPdfExport } from "./geopdf.js?v=5";
-import { initPriorityAreas, PRIORITY_PERIMETER, PRIORITY_SYMBOL_RADIUS_METERS } from "./priority-areas.js?v=17";
+import { initGeoPdfExport, renderCanvasForExport } from "./geopdf.js?v=8";
+import { initPriorityAreas, PRIORITY_PERIMETER, PRIORITY_SYMBOL_RADIUS_METERS } from "./priority-areas.js?v=19";
 import { initCamsAirQuality } from "./cams-air-quality.js?v=33";
 import { renderMapLegend } from "./map-legend.js?v=2";
 import { dailyBackground } from "./card-sparkline.js";
@@ -492,6 +492,11 @@ function init() {
   ].color;
 
   const HexLayer = L.Layer.extend({
+    renderForExport(targetMap, scale) {
+      const copy = Object.create(this);
+      copy.exporting = true;
+      renderCanvasForExport(copy, targetMap, "anomalyPane", scale);
+    },
     onAdd(currentMap) {
       this.map = currentMap;
       this.canvas = L.DomUtil.create("canvas", "hex-canvas");
@@ -519,7 +524,7 @@ function init() {
     },
     draw() {
       const size = this.map.getSize();
-      const scale = window.devicePixelRatio || 1;
+      const scale = this.exportScale || window.devicePixelRatio || 1;
       this.canvas.width = Math.round(size.x * scale);
       this.canvas.height = Math.round(size.y * scale);
       this.canvas.style.width = `${size.x}px`;
@@ -529,19 +534,19 @@ function init() {
       context.setTransform(scale, 0, 0, scale, 0, 0);
       const hint = $("map-hint");
       if (!analysisVisible || analysisOpacity === 0) {
-        hint.hidden = true;
+        if (!this.exporting) hint.hidden = true;
         return;
       }
       if (this.blocked) {
-        showMapHint(this.blocked);
+        if (!this.exporting) showMapHint(this.blocked);
         return;
       }
       if (!this.entries) {
-        showMapHint(this.failed ? "Dados de anomalia indisponíveis." : "Aguardando dados de anomalia.");
+        if (!this.exporting) showMapHint(this.failed ? "Dados de anomalia indisponíveis." : "Aguardando dados de anomalia.");
         return;
       }
       if (this.map.getZoom() < 6) {
-        showMapHint("Aproxime o mapa para visualizar as células.");
+        if (!this.exporting) showMapHint("Aproxime o mapa para visualizar as células.");
         return;
       }
       const bounds = this.map.getBounds();
@@ -576,6 +581,7 @@ function init() {
         }
         drawn += 1;
       }
+      if (this.exporting) return;
       if (drawn === 0) {
         showMapHint("Nenhuma célula visível nesta área e período.");
       } else {

@@ -1,4 +1,5 @@
 import { dailyBackground } from "./card-sparkline.js";
+import { renderCanvasForExport } from "./geopdf.js?v=8";
 
 const $ = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
@@ -114,6 +115,9 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
   const storage = $("priority-detail-storage");
   const cards = new Map();
   const PointsLayer = L.Layer.extend({
+    renderForExport(targetMap, scale) {
+      renderCanvasForExport(this, targetMap, "priorityPane", scale);
+    },
     onAdd(currentMap) {
       this.map = currentMap;
       this.canvas = L.DomUtil.create("canvas", "hex-canvas");
@@ -134,7 +138,7 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
     },
     draw() {
       const size = this.map.getSize();
-      const scale = window.devicePixelRatio || 1;
+      const scale = this.exportScale || window.devicePixelRatio || 1;
       this.canvas.width = Math.round(size.x * scale);
       this.canvas.height = Math.round(size.y * scale);
       this.canvas.style.width = `${size.x}px`;

@@ -11,7 +11,7 @@
   <div id="map" style="width: 320px; height: 240px"></div>
   <div id="status" hidden></div>
   <script type="module">
-    import { createSentinelLayer, latestSentinelScenes, sentinelScale } from "../assets/js/sentinel2-layer.js?v=3";
+    import { createSentinelLayer, latestSentinelScenes, sentinelScale } from "../assets/js/sentinel2-layer.js?v=4";
     const result = document.getElementById("result");
     const status = document.getElementById("status");
     const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -125,6 +125,26 @@
       assert(search.searchParams.get("fields").includes("properties.eo:cloud_cover"),
         "A busca deve solicitar explicitamente o percentual para validar as cenas.");
       await wait(() => centerStates.at(-1)?.date === Date.parse("2026-12-10T10:00:00Z"));
+      assert(!layer.isLoading() && !layer.hasExportError(), "Uma camada pronta deve estar disponível para exportação.");
+      layer.setOpacity(0.35);
+      const exportContainer = document.createElement("div");
+      exportContainer.style.width = "500px";
+      exportContainer.style.height = "400px";
+      document.body.append(exportContainer);
+      const exportMap = L.map(exportContainer, { zoomControl: false }).setView(map.getCenter(), map.getZoom());
+      exportMap.createPane("sentinel-test");
+      const exportLayer = layer.createExportLayer(exportMap).addTo(exportMap);
+      try {
+        assert(exportLayer.isLoading(), "A cópia Sentinel deve indicar o carregamento da área ampliada.");
+        await wait(() => !exportLayer.isLoading());
+        assert(!exportLayer.hasExportError() && exportMap.getPane("sentinel-test").style.opacity === "0.35" &&
+          layer.exportChildren().length > 1 &&
+          map.hasLayer(layer) && status.hidden,
+        "A cópia Sentinel deve carregar sem alterar a camada ou o estado do mapa original.");
+      } finally {
+        exportMap.remove();
+        exportContainer.remove();
+      }
       newestTransparent = true;
       map.fire("moveend");
       await wait(() => centerStates.at(-1)?.date === Date.parse("2026-12-09T10:00:00Z"));
@@ -159,7 +179,7 @@
       map.setZoom(10, { animate: false });
       layer.addTo(map);
       await wait(() => status.classList.contains("error"));
-      assert(status.textContent.includes("503"), "Falhas do catálogo devem ser informadas.");
+      assert(status.textContent.includes("503") && layer.hasExportError(), "Falhas do catálogo devem ser informadas.");
       map.removeLayer(layer);
       fail = false;
       holdSearch = true;

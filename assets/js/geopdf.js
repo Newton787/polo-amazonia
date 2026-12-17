@@ -12,6 +12,20 @@ const LIBRARIES = [
 ];
 
 const WEB_MERCATOR_WKT = 'PROJCS["WGS_1984_Web_Mercator_Auxiliary_Sphere",GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Mercator_Auxiliary_Sphere"],PARAMETER["False_Easting",0.0],PARAMETER["False_Northing",0.0],PARAMETER["Central_Meridian",0.0],PARAMETER["Standard_Parallel_1",0.0],PARAMETER["Auxiliary_Sphere_Type",0.0],UNIT["Meter",1.0]]';
+const PAGE_WIDTH = 595.28;
+const PAGE_HEIGHT = 841.89;
+const LAYOUT_WIDTH = 1200;
+
+export function renderCanvasForExport(layer, targetMap, paneName, scale) {
+  const copy = Object.create(layer);
+  copy.map = targetMap;
+  copy.exportScale = scale;
+  copy.canvas = document.createElement("canvas");
+  copy.canvas.className = layer.canvas.className;
+  copy.canvas.style.cssText = layer.canvas.style.cssText;
+  targetMap.getPane(paneName).append(copy.canvas);
+  copy.draw();
+}
 
 function loadLibrary({ name, url, integrity }) {
   if (window[name]) return Promise.resolve();
@@ -56,44 +70,93 @@ function checkMapImages(container) {
   }
 }
 
-function footerCanvas(width, lines) {
+function checkLegendImages() {
+  const content = document.getElementById("map-legend-content");
+  for (const image of content.querySelectorAll("img")) {
+    if (!isDisplayed(image, content) || image.closest(".polo-legend__info")) continue;
+    if (!image.complete || !image.naturalWidth) {
+      throw new Error("A imagem da legenda está carregando ou indisponível. Aguarde ou tente novamente.");
+    }
+    if (new URL(image.currentSrc || image.src, location.href).origin !== location.origin && image.crossOrigin !== "anonymous") {
+      throw new Error("A imagem da legenda não permite captura segura.");
+    }
+  }
+}
+
+function buttonText(button) {
+  return button ? [...button.childNodes].map((node) => node.nodeName === "BR" ? " " : node.textContent)
+    .join("").replace(/\s+/g, " ").trim() : "";
+}
+
+function loadLogo() {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Não foi possível carregar a marca POLO para o PDF."));
+    image.src = new URL("../img/polo-amazonia-logo.png", import.meta.url).href;
+  });
+}
+
+function headerCanvas(title, subtitle, logo) {
   const canvas = document.createElement("canvas");
-  canvas.width = width;
+  canvas.width = LAYOUT_WIDTH;
+  canvas.height = 140;
   const context = canvas.getContext("2d");
-  const padding = 18;
-  const fontSize = 12;
-  const lineHeight = 18;
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#ad0000";
+  context.fillRect(0, 20, canvas.width, 98);
+  context.fillStyle = "#ffffff";
+  context.fillRect(900, 12, 236, 114);
+  context.drawImage(logo, 906, 15, 224, 106);
+  context.textBaseline = "top";
+  context.font = "42px sans-serif";
+  context.fillText(title, 50, 30, 815);
+  if (subtitle) {
+    context.font = "29px sans-serif";
+    context.fillText(subtitle, 50, 78, 815);
+  }
+  return canvas;
+}
+
+function footerCanvas(legend, lines) {
+  const canvas = document.createElement("canvas");
+  canvas.width = LAYOUT_WIDTH;
+  const context = canvas.getContext("2d");
+  const padding = 50;
+  const fontSize = 18;
+  const lineHeight = 23;
+  const legendWidth = canvas.width - 2 * padding;
+  const legendHeight = legend.height * legendWidth / legend.width;
   context.font = `${fontSize}px sans-serif`;
   const wrapped = [];
-  for (const entry of lines) {
-    const { text, color, opacity } = typeof entry === "string" ? { text: entry } : entry;
+  for (const text of lines) {
     let current = "";
     for (const word of text.trim().split(/\s+/)) {
       const next = current ? `${current} ${word}` : word;
-      if (current && context.measureText(next).width > width - 2 * padding - (color ? 18 : 0)) {
-        wrapped.push({ text: current, color, opacity });
+      if (current && context.measureText(next).width > legendWidth) {
+        wrapped.push(current);
         current = word;
       } else current = next;
     }
-    if (current) wrapped.push({ text: current, color, opacity });
+    if (current) wrapped.push(current);
   }
-  canvas.height = padding * 2 + wrapped.length * lineHeight;
-  context.fillStyle = "#161b22";
-  context.fillRect(0, 0, width, canvas.height);
-  context.fillStyle = "#f0f3f6";
+  canvas.height = Math.ceil(24 + legendHeight + 20 + wrapped.length * lineHeight + 70);
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(legend, padding, 12, legendWidth, legendHeight);
+  context.fillStyle = "#222222";
   context.font = `${fontSize}px sans-serif`;
   context.textBaseline = "top";
   wrapped.forEach((line, index) => {
-    const y = padding + index * lineHeight;
-    if (line.color) {
-      context.globalAlpha = line.opacity ?? 1;
-      context.fillStyle = line.color;
-      context.fillRect(padding, y + 2, 10, 10);
-      context.globalAlpha = 1;
-      context.fillStyle = "#f0f3f6";
-    }
-    context.fillText(line.text, padding + (line.color ? 18 : 0), y);
+    context.fillText(line, padding, 24 + legendHeight + index * lineHeight);
   });
+  context.fillStyle = "#b5b5b5";
+  context.fillRect(padding, canvas.height - 44, legendWidth, 2);
+  context.textAlign = "right";
+  context.fillText("1", canvas.width - padding, canvas.height - 34);
+  context.fillStyle = "#ad0000";
+  context.fillRect(0, canvas.height - 6, canvas.width, 6);
   return canvas;
 }
 
@@ -106,19 +169,35 @@ function canvasBytes(canvas) {
   });
 }
 
-export async function createGeoPdf(PDFLib, mapCanvas, footer, northWest, southEast) {
+export async function createGeoPdf(PDFLib, mapCanvas, header, footer, northWest, southEast, dpi) {
   const { PDFDocument, PDFName, PDFString } = PDFLib;
   const width = mapCanvas.width;
   const height = mapCanvas.height;
-  if (!width || !height || !footer.height || width > 14400 || height + footer.height > 14400) {
+  const headerHeight = header.height * PAGE_WIDTH / header.width;
+  const footerHeight = footer.height * PAGE_WIDTH / footer.width;
+  const availableHeight = PAGE_HEIGHT - headerHeight - footerHeight;
+  if (!width || !height || !header.width || !header.height || !footer.width || !footer.height ||
+      width > 14400 || height > 14400) {
     throw new Error("A dimensão do mapa não é compatível com a exportação em PDF.");
   }
+  if (availableHeight < 100) throw new Error("A legenda e as informações são grandes demais para caber na página do PDF.");
+  if (dpi !== undefined && (!Number.isFinite(dpi) || dpi <= 0)) throw new Error("A resolução do PDF é inválida.");
+  const scale = dpi === undefined ? Math.max(PAGE_WIDTH / width, availableHeight / height) : 72 / dpi;
+  const mapWidth = width * scale;
+  const mapHeight = height * scale;
+  if (mapWidth < PAGE_WIDTH - 1e-8 || mapHeight < availableHeight - 1e-8) {
+    throw new Error("A imagem do mapa é pequena demais para a resolução solicitada.");
+  }
+  const mapX = (PAGE_WIDTH - mapWidth) / 2;
+  const mapY = footerHeight + (availableHeight - mapHeight) / 2;
   const pdf = await PDFDocument.create();
-  const page = pdf.addPage([width, height + footer.height]);
+  const page = pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
   const image = await pdf.embedPng(await canvasBytes(mapCanvas));
+  const headerImage = await pdf.embedPng(await canvasBytes(header));
   const footerImage = await pdf.embedPng(await canvasBytes(footer));
-  page.drawImage(image, { x: 0, y: footer.height, width, height });
-  page.drawImage(footerImage, { x: 0, y: 0, width, height: footer.height });
+  page.drawImage(image, { x: mapX, y: mapY, width: mapWidth, height: mapHeight });
+  page.drawImage(headerImage, { x: 0, y: PAGE_HEIGHT - headerHeight, width: PAGE_WIDTH, height: headerHeight });
+  page.drawImage(footerImage, { x: 0, y: 0, width: PAGE_WIDTH, height: footerHeight });
   const context = pdf.context;
   const gcs = context.register(context.obj({
     Type: "PROJCS", EPSG: 3857, WKT: PDFString.of(WEB_MERCATOR_WKT),
@@ -134,16 +213,172 @@ export async function createGeoPdf(PDFLib, mapCanvas, footer, northWest, southEa
   }));
   const viewport = context.register(context.obj({
     Type: "Viewport", Name: PDFString.of("Mapa POLO"),
-    BBox: [0, footer.height, width, footer.height + height], Measure: measure,
+    BBox: [0, footerHeight, PAGE_WIDTH, footerHeight + availableHeight], Measure: measure,
   }));
   page.node.set(PDFName.of("VP"), context.obj([viewport]));
   pdf.setTitle("POLO Amazônia - mapa georreferenciado");
   return pdf.save({ useObjectStreams: false });
 }
 
+function exportDimensions(size, header, footer, dpi) {
+  const height = PAGE_HEIGHT - (header.height / header.width + footer.height / footer.width) * PAGE_WIDTH;
+  if (height < 100) throw new Error("A legenda e as informações são grandes demais para caber na página do PDF.");
+  const ratio = PAGE_WIDTH / height;
+  let width = Math.ceil(Math.max(size.x, size.y * ratio));
+  let mapHeight = Math.ceil(Math.max(size.y, size.x / ratio));
+  // Keep a pixel in reserve for canvas rounding before cropping to the page.
+  const pixelsWide = Math.ceil(PAGE_WIDTH * dpi / 72) + 1;
+  const pixelsHigh = Math.ceil(height * dpi / 72) + 1;
+  const padding = Math.ceil(2 / Math.max(pixelsWide / width, pixelsHigh / mapHeight)) + 2;
+  width += padding;
+  mapHeight += padding;
+  const scale = Math.max(pixelsWide / width, pixelsHigh / mapHeight);
+  if (width > 14400 || mapHeight > 14400) throw new Error("A dimensão do mapa não é compatível com a exportação em PDF.");
+  return { width, height: mapHeight, ratio, scale, dpi };
+}
+
+function exportBounds(map, size, canvas) {
+  const scale = 72 / size.dpi;
+  const width = PAGE_WIDTH / scale / size.scale;
+  const height = PAGE_WIDTH / size.ratio / scale / size.scale;
+  const x = (canvas.width / size.scale - width) / 2;
+  const y = (canvas.height / size.scale - height) / 2;
+  return {
+    northWest: map.containerPointToLatLng([x, y]),
+    southEast: map.containerPointToLatLng([x + width, y + height]),
+  };
+}
+
+async function waitForExportLayers(map, errors) {
+  const deadline = Date.now() + 60000;
+  let readySince = 0;
+  while (Date.now() < deadline) {
+    let loading = false;
+    map.eachLayer((layer) => {
+      if (typeof layer.hasExportError === "function" && layer.hasExportError()) {
+        errors.add("Uma camada não carregou completamente na área ampliada.");
+      }
+      if (typeof layer.isLoading === "function" && layer.isLoading()) loading = true;
+    });
+    if (errors.size) throw new Error([...errors][0]);
+    if (!loading) {
+      if (!readySince) readySince = Date.now();
+      if (Date.now() - readySince >= 500) return;
+    } else readySince = 0;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("O carregamento da área ampliada demorou demais. Tente novamente.");
+}
+
+async function captureExpandedMap(source, size) {
+  const L = window.L;
+  const container = document.createElement("div");
+  container.id = "geopdf-export-map";
+  Object.assign(container.style, {
+    position: "fixed", left: "-20000px", top: "0", width: `${size.width}px`,
+    height: `${size.height}px`, background: "#0d1117",
+  });
+  document.body.append(container);
+  let target;
+  try {
+    target = L.map(container, {
+      zoomControl: false, attributionControl: true, zoomAnimation: false,
+      fadeAnimation: false, markerZoomAnimation: false, zoomSnap: 0,
+    }).setView(source.getCenter(), source.getZoom(), { animate: false });
+    for (const [name, pane] of Object.entries(source.getPanes())) {
+      if (name === "mapPane") continue;
+      const copy = target.getPane(name) || target.createPane(name);
+      copy.style.cssText = pane.style.cssText;
+    }
+    const layers = [];
+    source.eachLayer((layer) => layers.push(layer));
+    const children = new Set(layers.flatMap((layer) =>
+      typeof layer.exportChildren === "function" ? layer.exportChildren() : []));
+    const errors = new Set();
+    const canvasRenderers = new Map();
+    for (const layer of layers) {
+      if (children.has(layer) || layer instanceof L.LayerGroup || layer instanceof L.Renderer) continue;
+      if (typeof layer.isLoading === "function" && layer.isLoading()) {
+        throw new Error("Há camadas carregando. Aguarde antes de exportar.");
+      }
+      if (typeof layer.hasExportError === "function" && layer.hasExportError()) {
+        throw new Error("Uma camada visível está indisponível. Resolva o erro antes de exportar.");
+      }
+      if (typeof layer.renderForExport === "function") {
+        layer.renderForExport(target, size.scale);
+        continue;
+      }
+      if (typeof layer.createExportLayer === "function") {
+        layer.createExportLayer(target).addTo(target);
+        continue;
+      }
+      if (layer instanceof L.TileLayer) {
+        if (layer instanceof L.TileLayer.WMS) {
+          throw new Error("Não é possível exportar a camada WMS selecionada.");
+        }
+        if (typeof layer._url !== "string" || !layer._url) {
+          throw new Error("Uma camada de mosaicos não permite exportação ampliada.");
+        }
+        const copy = L.tileLayer(layer._url, { ...layer.options });
+        copy.on("tileerror", () => errors.add("Não foi possível carregar todos os blocos da área ampliada."));
+        copy.addTo(target);
+        continue;
+      }
+      if (layer instanceof L.Path) {
+        const options = { ...layer.options, interactive: false };
+        if (options.renderer instanceof L.Canvas) {
+          const pane = options.pane || "overlayPane";
+          if (!canvasRenderers.has(pane)) canvasRenderers.set(pane, L.canvas({ pane }));
+          options.renderer = canvasRenderers.get(pane);
+        } else delete options.renderer;
+        let copy;
+        if (layer instanceof L.Circle) copy = L.circle(layer.getLatLng(), { ...options, radius: layer.getRadius() });
+        else if (layer instanceof L.CircleMarker) copy = L.circleMarker(layer.getLatLng(), options);
+        else if (layer instanceof L.Polygon) copy = L.polygon(layer.getLatLngs(), options);
+        else if (layer instanceof L.Polyline) copy = L.polyline(layer.getLatLngs(), options);
+        else throw new Error("Uma camada vetorial não permite exportação ampliada.");
+        copy.addTo(target);
+        continue;
+      }
+      if (layer instanceof L.Marker) {
+        L.marker(layer.getLatLng(), { ...layer.options, interactive: false }).addTo(target);
+        continue;
+      }
+      throw new Error("Uma camada visível não permite exportação ampliada. Oculte-a e tente novamente.");
+    }
+    await waitForExportLayers(target, errors);
+    checkMapImages(container);
+    const canvas = await window.html2canvas(container, {
+      backgroundColor: "#0d1117", scale: size.scale, useCORS: true,
+      width: size.width, height: size.height, windowWidth: document.documentElement.clientWidth,
+      onclone: (doc) => {
+        const clone = doc.getElementById(container.id);
+        clone.style.left = "0";
+        clone.style.top = "0";
+        const rect = clone.getBoundingClientRect();
+        if (Math.abs(rect.width - size.width) > 1 || Math.abs(rect.height - size.height) > 1) {
+          throw new Error("O tamanho do mapa mudou durante a captura.");
+        }
+        positionVectorRenderers(clone);
+      },
+      ignoreElements: (element) => element.classList?.contains("leaflet-control-container"),
+    });
+    if (canvas.width !== Math.floor(size.width * size.scale) ||
+        canvas.height !== Math.floor(size.height * size.scale)) {
+      throw new Error("A imagem capturada não corresponde às dimensões do mapa.");
+    }
+    checkMapImages(container);
+    if (errors.size) throw new Error([...errors][0]);
+    return { canvas, ...exportBounds(target, size, canvas) };
+  } finally {
+    if (target) target.remove();
+    container.remove();
+  }
+}
+
 function mapDescription(map) {
   const activeMode = document.querySelector(".view-modes button.active");
-  const analysis = activeMode?.textContent.trim() || "Análise territorial";
+  const analysis = buttonText(activeMode) || "Análise territorial";
   const statusId = {
     "mode-thermal": "thermal-status",
     "mode-anomaly": "anomaly-territory-status",
@@ -159,25 +394,12 @@ function mapDescription(map) {
       return status ? `${card.querySelector(".layer-card-title").textContent.trim()}: ${status.textContent.trim()}` : null;
     }).filter(Boolean);
   const territorial = document.getElementById("territorial-map-legends");
-  const legend = [];
+  let legendDescription = "";
   if (!territorial.hidden) {
     const section = [...territorial.querySelectorAll("section")].find((item) => !item.hidden);
-    if (section) {
-      legend.push(`Legenda: ${section.querySelector("h2 span:first-child, h2")?.textContent.trim() || "Análise territorial"}`);
-      for (const item of section.querySelectorAll("li, :scope > span")) {
-        const symbol = item.querySelector("i");
-        const text = item.textContent.replace(/\s+/g, " ").trim();
-        if (!text) continue;
-        if (symbol) {
-          const style = getComputedStyle(symbol);
-          legend.push({ text, color: style.backgroundColor, opacity: Number(style.opacity) });
-        } else legend.push(text);
-      }
-    }
-  } else {
-    const layerLegend = document.getElementById("layer-map-legend");
-    const text = layerLegend.innerText.replace(/\s+/g, " ").trim();
-    legend.push(`Legenda selecionada: ${text || "consulte a camada no POLO"}`);
+    const legend = section && [...section.querySelectorAll(".polo-legend")]
+      .find((element) => isDisplayed(element, territorial));
+    legendDescription = legend?.querySelector(".polo-legend__details")?.textContent.trim() || "";
   }
   const attributions = map.attributionControl.getContainer().innerText.replace(/\s+/g, " ").trim();
   const goesClock = document.getElementById("goes-map-clock");
@@ -186,20 +408,54 @@ function mapDescription(map) {
     `${document.getElementById("map-place").textContent} · ${dataStatus}`,
     `Camadas no gerenciador: ${layers.join(", ") || "nenhuma"}. ${goesClock.hidden ? "" : goesClock.textContent}`,
     ...dailyDates,
-    ...legend,
+    ...(legendDescription ? [legendDescription] : []),
     "Imagem estática. Dados provisórios, sujeitos a atrasos e limitações; ausência de detecção não comprova ausência de fogo.",
     `Fontes cartográficas: ${attributions}`,
   ];
 }
 
+function mapTitles() {
+  const activeMode = document.querySelector(".view-modes button.active");
+  const title = buttonText(activeMode) || "Análise territorial";
+  const selector = activeMode?.id === "mode-fires" ? "[data-fire-visualization][aria-pressed='true']" :
+    activeMode?.id === "mode-air" ? ".air-product-metrics button[aria-pressed='true']" : null;
+  const subtitle = selector ? document.querySelector(selector)?.textContent.replace(/\s+/g, " ").trim() : "";
+  return { title, subtitle: subtitle || "" };
+}
+
 function viewSignature() {
-  const ids = ["mode-fires", "mode-thermal", "mode-anomaly", "mode-priority", "mode-air", "fires-status", "thermal-status", "anomaly-territory-status", "priority-status", "air-status", "goes-map-clock"];
+  const ids = ["mode-fires", "mode-thermal", "mode-anomaly", "mode-priority", "mode-air", "fires-status", "thermal-status", "anomaly-territory-status", "priority-status", "air-status", "goes-map-clock", "map-place", "map-legend-content"];
   return JSON.stringify({
     values: ids.map((id) => {
       const element = document.getElementById(id);
-      return [element.className, element.hidden, element.textContent];
+      return [element.className, element.hidden, element.outerHTML];
     }),
+    titles: mapTitles(),
     layers: [...document.querySelectorAll("#layers-list .layer-card")].map((element) => element.outerHTML),
+  });
+}
+
+async function captureLegend() {
+  const panel = document.getElementById("map-legend-panel");
+  return window.html2canvas(panel, {
+    backgroundColor: null, scale: 1, useCORS: true, windowWidth: LAYOUT_WIDTH + 100,
+    onclone: (doc) => {
+      const clone = doc.getElementById("map-legend-panel");
+      clone.hidden = false;
+      Object.assign(clone.style, { position: "fixed", left: "0", top: "0", width: "1100px", maxWidth: "none", margin: "0" });
+      clone.querySelector("#map-legend-tabs")?.remove();
+      clone.querySelectorAll(".polo-legend__info, .polo-legend__hint, .polo-legend__details, .map-layer-legend-hint")
+        .forEach((element) => element.remove());
+      clone.querySelectorAll(".polo-legend__scroll, .map-layer-legend-content, .map-layer-legend-band13-note")
+        .forEach((element) => { element.style.overflow = "visible"; element.style.whiteSpace = "normal"; });
+      clone.querySelectorAll(".polo-legend__track, .polo-legend__scale, .map-layer-legend-content, .map-layer-legend-items")
+        .forEach((element) => { element.style.flexWrap = "wrap"; element.style.minWidth = "0"; });
+      clone.querySelectorAll(".polo-legend__scale").forEach((element) => {
+        element.style.flex = "1 1 100%";
+      });
+      const visibility = clone.querySelector("#map-legend-visibility");
+      if (visibility) visibility.style.position = "static";
+    },
   });
 }
 
@@ -227,44 +483,35 @@ export function initGeoPdfExport(map, button, status) {
     button.disabled = true;
     let moved = false;
     const markMoved = () => { moved = true; };
-    map.on("movestart zoomstart resize", markMoved);
+    map.on("movestart zoomstart resize layeradd layerremove", markMoved);
     try {
       report("Preparando exportação georreferenciada…");
-      await Promise.all(LIBRARIES.map(loadLibrary));
+      const [, logo] = await Promise.all([Promise.all(LIBRARIES.map(loadLibrary)), loadLogo()]);
       const container = map.getContainer();
       const size = map.getSize();
       if (size.x < 100 || size.y < 100) throw new Error("A área do mapa é pequena demais para exportar.");
       checkMapImages(container);
-      const northWest = map.containerPointToLatLng([0, 0]);
-      const southEast = map.containerPointToLatLng([size.x, size.y]);
+      checkLegendImages();
       const description = mapDescription(map);
+      const { title, subtitle } = mapTitles();
       const signature = viewSignature();
-      const mapCanvas = await window.html2canvas(container, {
-        backgroundColor: "#0d1117", scale: 1, useCORS: true,
-        width: size.x, height: size.y, windowWidth: document.documentElement.clientWidth,
-        onclone: (doc) => {
-          const clone = doc.getElementById(container.id);
-          const rect = clone.getBoundingClientRect();
-          if (Math.abs(rect.width - size.x) > 1 || Math.abs(rect.height - size.y) > 1) {
-            throw new Error("O tamanho do mapa mudou durante a captura.");
-          }
-          positionVectorRenderers(clone);
-        },
-        ignoreElements: (element) => element.classList?.contains("leaflet-control-container"),
-      });
+      const legendCanvas = await captureLegend();
+      if (!legendCanvas.width || !legendCanvas.height) throw new Error("Não foi possível capturar a legenda do mapa.");
+      const header = headerCanvas(title, subtitle, logo);
+      const footer = footerCanvas(legendCanvas, description);
+      report("Carregando a área ampliada do mapa…");
+      const dpi = window.matchMedia("(max-width: 800px)").matches ? 120 : 300;
+      const { canvas: mapCanvas, northWest, southEast } = await captureExpandedMap(map, exportDimensions(size, header, footer, dpi));
       if (moved || map.getSize().x !== size.x || map.getSize().y !== size.y) {
         throw new Error("O mapa mudou durante a captura. Tente novamente sem movê-lo.");
       }
-      if (mapCanvas.width !== size.x || mapCanvas.height !== size.y) {
-        throw new Error("A imagem capturada não corresponde às dimensões do mapa.");
-      }
       checkMapImages(container);
+      checkLegendImages();
       if (viewSignature() !== signature) {
         throw new Error("As camadas mudaram durante a captura. Pause a animação e tente novamente.");
       }
       report("Gerando PDF georreferenciado…");
-      const footer = footerCanvas(mapCanvas.width, description);
-      const bytes = await createGeoPdf(window.PDFLib, mapCanvas, footer, northWest, southEast);
+      const bytes = await createGeoPdf(window.PDFLib, mapCanvas, header, footer, northWest, southEast, dpi);
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
       const link = document.createElement("a");
       link.href = url;
@@ -276,7 +523,7 @@ export function initGeoPdfExport(map, button, status) {
       console.error("Erro ao exportar PDF georreferenciado:", error);
       report(`Não foi possível exportar o mapa: ${error.message}`);
     } finally {
-      map.off("movestart zoomstart resize", markMoved);
+      map.off("movestart zoomstart resize layeradd layerremove", markMoved);
       button.disabled = false;
     }
   });

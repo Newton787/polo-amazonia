@@ -1,9 +1,9 @@
 import { GOES_LAYERS, GoesTimelineController } from "./goes19-player.js?v=16";
-import { createSentinelLayer } from "./sentinel2-layer.js?v=3";
+import { createSentinelLayer } from "./sentinel2-layer.js?v=4";
 import { formatDateTime, getTimeZone, onTimeZoneChange } from "./time-zone.js";
 import { FIRE_AGE_BANDS } from "./fire-age.js?v=2";
 import { DISTRIBUTION_LEGEND } from "./grid.js?v=5";
-import { createWindLayer, fetchWindForecast, WIND_LEGEND } from "./wind-layer.js?v=4";
+import { createWindLayer, fetchWindForecast, WIND_LEGEND } from "./wind-layer.js?v=6";
 import { dailyCenterTile, dailyTileUrl, latestDailyAtCenter, latestDailyDate } from "./gibs-daily.js?v=2";
 
 const OSM_CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (openstreetmap.org/copyright)';

@@ -111,6 +111,7 @@ export function createSentinelLayer(L, map, pane, status, onCenterChange = () =>
   let rendered = [];
   let loading = false;
   let failed = false;
+  let exportFailed = false;
   let centerFrame = null;
 
   function updateAttribution() {
@@ -201,6 +202,7 @@ export function createSentinelLayer(L, map, pane, status, onCenterChange = () =>
     request = controller;
     loading = true;
     failed = false;
+    exportFailed = false;
     onCenterChange({ message: "Buscando imagem no centro do mapa…" });
     report(`Buscando imagens Sentinel-2 dos últimos 90 dias com até ${MAX_CLOUD_COVER}% de nuvens por cena…`);
     try {
@@ -256,6 +258,7 @@ export function createSentinelLayer(L, map, pane, status, onCenterChange = () =>
       }
       if (!attached || current !== generation) return;
       if (failed || result.incomplete) {
+        exportFailed = result.incomplete;
         report("Sentinel-2: cobertura parcial. Aproxime ou mova o mapa para tentar novamente.", true);
       } else {
         report();
@@ -263,6 +266,7 @@ export function createSentinelLayer(L, map, pane, status, onCenterChange = () =>
     } catch (error) {
       if (controller.signal.aborted || current !== generation) return;
       console.error("Erro ao consultar imagens Sentinel-2:", error);
+      exportFailed = true;
       report(`Sentinel-2 indisponível: ${error.message}`, true);
       onCenterChange({ message: "Não foi possível consultar a imagem no centro do mapa." });
     } finally {
@@ -292,6 +296,20 @@ export function createSentinelLayer(L, map, pane, status, onCenterChange = () =>
   }
 
   const SentinelLayer = L.Layer.extend({
+    exportChildren() {
+      return [group, ...rendered.map(({ layer }) => layer)];
+    },
+    createExportLayer(targetMap) {
+      const copy = createSentinelLayer(L, targetMap, pane, document.createElement("div"));
+      copy.setOpacity(opacity);
+      return copy;
+    },
+    isLoading() {
+      return timer !== null || Boolean(request && loading) || rendered.some(({ layer }) => layer.isLoading());
+    },
+    hasExportError() {
+      return !outsideScale() && (failed || exportFailed);
+    },
     onAdd() {
       attached = true;
       map.getPane(pane).style.opacity = String(opacity);

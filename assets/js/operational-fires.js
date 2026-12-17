@@ -2,6 +2,7 @@ import { fireAgeBand, fireDisplayAgeBand, FIRE_AGE_BANDS, FIRE_DISPLAY_AGE_BANDS
 import { initEvolucaoFocos } from "./fire-trend.js?v=14";
 import { formatDateTime, getTimeZone, onTimeZoneChange } from "./time-zone.js";
 import { renderMapLegend } from "./map-legend.js?v=1";
+import { renderCanvasForExport } from "./geopdf.js?v=8";
 
 export const AMAZONIA_BOUNDS = [[-18.5, -74.5], [6.5, -43.0]];
 
@@ -337,6 +338,9 @@ export function initOperationalFires(map, L) {
   }
 
   const TerritoryMaskLayer = L.Layer.extend({
+    renderForExport(targetMap, scale) {
+      renderCanvasForExport(this, targetMap, "territoryMaskPane", scale);
+    },
     onAdd(currentMap) {
       this.map = currentMap;
       this.canvas = L.DomUtil.create("canvas", "hex-canvas");
@@ -352,8 +356,13 @@ export function initOperationalFires(map, L) {
     },
     draw() {
       const size = this.map.getSize();
-      this.canvas.width = size.x;
-      this.canvas.height = size.y;
+      const scale = this.exportScale || 1;
+      this.canvas.width = Math.round(size.x * scale);
+      this.canvas.height = Math.round(size.y * scale);
+      if (this.exportScale) {
+        this.canvas.style.width = `${size.x}px`;
+        this.canvas.style.height = `${size.y}px`;
+      }
       L.DomUtil.setPosition(this.canvas, this.map.containerPointToLayerPoint([0, 0]));
       const layer = selection.kind === "estados" ? stateLayer :
         selection.kind === "municipios" ? municipalityLayer : areaBoundaryLayers[selection.kind];
@@ -362,7 +371,9 @@ export function initOperationalFires(map, L) {
       const features = layer ? layer.getLayers()
         .filter((item) => selection.ids.has(idOf(item.feature)))
         .map((item) => item.feature) : [];
-      drawTerritoryMask(this.canvas.getContext("2d"), size,
+      const context = this.canvas.getContext("2d");
+      context.setTransform(scale, 0, 0, scale, 0, 0);
+      drawTerritoryMask(context, size,
         features.length === selection.ids.size ? features : [],
         (latlng) => this.map.latLngToContainerPoint(latlng));
     },
@@ -370,6 +381,9 @@ export function initOperationalFires(map, L) {
   const territoryMask = new TerritoryMaskLayer().addTo(map);
 
   const FireLayer = L.Layer.extend({
+    renderForExport(targetMap, scale) {
+      renderCanvasForExport(this, targetMap, "firePane", scale);
+    },
     onAdd(currentMap) {
       this.map = currentMap;
       this.canvas = L.DomUtil.create("canvas", "hex-canvas");
@@ -390,7 +404,7 @@ export function initOperationalFires(map, L) {
     },
     draw() {
       const size = this.map.getSize();
-      const scale = window.devicePixelRatio || 1;
+      const scale = this.exportScale || window.devicePixelRatio || 1;
       this.canvas.width = Math.round(size.x * scale);
       this.canvas.height = Math.round(size.y * scale);
       this.canvas.style.width = `${size.x}px`;

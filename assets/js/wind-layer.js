@@ -90,6 +90,26 @@ function nearestFrameIndex(frames, now = Date.now()) {
 
 export function createWindLayer(L, pane, forecast, onUpdate, level = "10m") {
   const WindLayer = L.Layer.extend({
+    renderForExport(targetMap, scale) {
+      const paneName = Object.keys(this.map.getPanes()).find((name) => this.map.getPane(name) === pane);
+      if (!paneName) throw new Error("Não foi possível identificar a camada de vento.");
+      const copy = Object.create(this);
+      copy.map = targetMap;
+      copy.exportScale = scale;
+      copy.animation = null;
+      copy.moving = false;
+      copy.background = L.DomUtil.create("canvas", "wind-canvas", targetMap.getPane(paneName));
+      copy.trails = L.DomUtil.create("canvas", "wind-canvas", targetMap.getPane(paneName));
+      copy.setOpacity(this.opacity);
+      copy.draw();
+      cancelAnimationFrame(copy.animation);
+      copy.animation = null;
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+          copy.forecast.frames[copy.forecast.frames.length - 1].time > Date.now()) {
+        copy.animate(0);
+        cancelAnimationFrame(copy.animation);
+      }
+    },
     initialize() {
       this.forecast = forecast;
       this.index = nearestFrameIndex(forecast.frames);
@@ -235,7 +255,7 @@ export function createWindLayer(L, pane, forecast, onUpdate, level = "10m") {
       cancelAnimationFrame(this.animation);
       this.animation = null;
       const size = this.map.getSize();
-      const scale = window.devicePixelRatio || 1;
+      const scale = this.exportScale || window.devicePixelRatio || 1;
       for (const canvas of [this.background, this.trails]) {
         canvas.width = Math.round(size.x * scale);
         canvas.height = Math.round(size.y * scale);

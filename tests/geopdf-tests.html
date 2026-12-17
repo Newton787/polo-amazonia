@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <title>POLO GeoPDF tests</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"
     integrity="sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI" crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"
@@ -11,7 +13,7 @@
 <body>
   <output id="result">RUNNING</output>
   <script type="module">
-    import { createGeoPdf, initGeoPdfExport } from "../assets/js/geopdf.js?v=5";
+    import { createGeoPdf, initGeoPdfExport } from "../assets/js/geopdf.js?v=8";
 
     const result = document.getElementById("result");
     const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -23,7 +25,10 @@
       const footer = document.createElement("canvas");
       footer.width = 400;
       footer.height = 80;
-      const bytes = await createGeoPdf(PDFLib, map, footer, { lat: 5, lng: -75 }, { lat: -20, lng: -45 });
+      const header = document.createElement("canvas");
+      header.width = 400;
+      header.height = 50;
+      const bytes = await createGeoPdf(PDFLib, map, header, footer, { lat: 5, lng: -75 }, { lat: -20, lng: -45 });
       const pdf = await PDFLib.PDFDocument.load(bytes);
       const page = pdf.getPages()[0];
       const context = pdf.context;
@@ -32,59 +37,82 @@
       const measure = context.lookup(viewport.get(name("Measure")));
       const gcs = context.lookup(measure.get(name("GCS")));
       const values = (dict, key) => context.lookup(dict.get(name(key))).asArray().map((number) => number.asNumber());
-      assert(JSON.stringify(values(viewport, "BBox")) === JSON.stringify([0, 80, 400, 380]),
-        "Somente a área do mapa deve ser georreferenciada.");
+      const bbox = values(viewport, "BBox");
+      assert(page.getWidth() > 595 && page.getWidth() < 596 && page.getHeight() > 841 && page.getHeight() < 842 &&
+        bbox[0] === 0 && Math.abs(bbox[1] - footer.height * page.getWidth() / footer.width) < 0.001 &&
+        bbox[2] === page.getWidth() && Math.abs(bbox[3] - (page.getHeight() - header.height * page.getWidth() / header.width)) < 0.001,
+      "A área georreferenciada deve preencher o espaço entre cabeçalho e rodapé.");
       assert(JSON.stringify(values(measure, "GPTS")) === JSON.stringify([5, -75, -20, -75, -20, -45, 5, -45]) &&
         JSON.stringify(values(measure, "LPTS")) === JSON.stringify([0, 1, 0, 0, 1, 0, 1, 1]) &&
         gcs.get(name("EPSG")).asNumber() === 3857,
       "Os pontos e a projeção devem corresponder à área do mapa.");
+      map.width = 200;
+      map.height = 800;
+      const tallPdf = await PDFLib.PDFDocument.load(await createGeoPdf(PDFLib, map, header, footer,
+        { lat: 5, lng: -75 }, { lat: -20, lng: -45 }));
+      const tallPage = tallPdf.getPages()[0];
+      const tallContext = tallPdf.context;
+      const tallViewport = tallContext.lookup(tallContext.lookup(tallPage.node.get(name("VP"))).get(0));
+      const tallBounds = tallContext.lookup(tallViewport.get(name("BBox"))).asArray().map((number) => number.asNumber());
+      assert(tallBounds[0] === 0 && tallBounds[2] === tallPage.getWidth() &&
+        tallBounds[1] === bbox[1] && tallBounds[3] === bbox[3],
+      "Um mapa estreito também deve ocupar toda a área cartográfica.");
+      let rejectedSmallImage = false;
+      try {
+        await createGeoPdf(PDFLib, map, header, footer, { lat: 5, lng: -75 }, { lat: -20, lng: -45 }, 300);
+      } catch (error) {
+        rejectedSmallImage = error.message.includes("pequena demais");
+      }
+      assert(rejectedSmallImage, "Uma imagem pequena demais não deve ser apresentada como 300 DPI.");
 
       const fixture = document.createElement("div");
       fixture.innerHTML = `
-        <div id="map" style="position: relative; overflow: hidden; background: black; width: 305px; height: 336px">
-          <div class="leaflet-pane" style="position: absolute; transform: translate(120px, 80px)">
-            <svg style="position: absolute; left: 0; top: 0; transform: translate(-30px, -30px)"
-              width="365" height="396" viewBox="-30 -30 365 396">
-              <rect x="50" y="60" width="20" height="20" fill="red"></rect>
-            </svg>
-          </div>
-        </div>
+        <div id="map" style="position: relative; overflow: hidden; background: black; width: 305px; height: 336px"></div>
         <button id="export"></button><output id="status"></output>
         <div class="view-modes">
           <button id="mode-fires" class="active">Focos de calor</button><button id="mode-thermal"></button>
           <button id="mode-anomaly">Anomalia Focos de calor</button><button id="mode-priority"></button>
           <button id="mode-air"></button>
         </div>
+        <button data-fire-visualization="points" aria-pressed="true">Visualizar focos de calor</button>
         <div id="fires-status"></div><div id="thermal-status"></div><div id="anomaly-territory-status">Estado das anomalias para exportação.</div>
         <div id="priority-status"></div><div id="air-status"></div>
         <div id="layers-list">
           <div class="layer-card"><span class="layer-card-title">MODIS Aqua</span><button class="layer-visibility" aria-pressed="true"></button><p class="layer-daily-status">Data NASA no centro: 02/02/2025 (UTC). Cobertura estimada por pixels; outras áreas podem ter lacunas.</p></div>
           <div class="layer-card"><span class="layer-card-title">VIIRS oculto</span><button class="layer-visibility" aria-pressed="false"></button><p class="layer-daily-status">Data NASA no centro: 03/02/2025 (UTC).</p></div>
-        </div><div id="territorial-map-legends" hidden></div>
-        <div id="layer-map-legend"></div><div id="goes-map-clock" hidden></div><div id="map-place"></div>`;
+        </div><div id="map-legend-panel" hidden>
+          <div id="map-legend-tabs"></div>
+          <div id="map-legend-content"><div id="territorial-map-legends" hidden></div>
+            <div id="layer-map-legend">Legenda selecionada no mapa</div></div>
+        </div><div id="goes-map-clock" hidden></div><div id="map-place"></div>`;
       document.body.append(fixture);
       const container = fixture.querySelector("#map");
       const button = fixture.querySelector("#export");
       const status = fixture.querySelector("#status");
-      const attribution = document.createElement("div");
-      const fakeMap = {
-        getContainer: () => container,
-        getSize: () => ({ x: 305, y: 336 }),
-        containerPointToLatLng: ([x, y]) => ({ lat: 5 - y / 10, lng: -75 + x / 10 }),
-        attributionControl: { getContainer: () => attribution },
-        on() {}, off() {},
-      };
-      let cloneWidth = 305;
+      const actualMap = L.map(container, { zoomControl: false, zoomAnimation: false }).setView([0, 0], 4);
+      L.polygon([[-1, -1], [-1, 1], [1, 1], [1, -1]], {
+        color: "red", fillColor: "red", fillOpacity: 1,
+      }).addTo(actualMap);
+      let changeWidth = false;
       let captured;
+      let capturedLegend;
+      let captureOptions;
+      let changeLegend = false;
       const originalHtml2canvas = window.html2canvas;
       window.html2canvas = async (element, options) => {
-        assert(element === container && options.width === 305 && options.height === 336 &&
+        if (element.id === "map-legend-panel") {
+          capturedLegend = await originalHtml2canvas(element, { ...options, logging: false });
+          if (changeLegend) fixture.querySelector("#layer-map-legend").textContent = "Legenda alterada";
+          return capturedLegend;
+        }
+        assert(element.id === "geopdf-export-map" && options.width >= 305 && options.height >= 336 &&
           options.windowWidth === document.documentElement.clientWidth,
-        "A captura móvel deve preservar a dimensão do mapa e a largura útil da página.");
+        "A captura isolada deve conter a área original e usar a largura útil da página.");
+        captureOptions = options;
         captured = await originalHtml2canvas(element, {
           ...options, logging: false,
           onclone: (doc) => {
-            doc.getElementById("map").style.width = `${cloneWidth}px`;
+            if (changeWidth) doc.getElementById("geopdf-export-map").style.width = `${options.width + 15}px`;
             options.onclone(doc);
           },
         });
@@ -97,17 +125,58 @@
         footerText.push(text);
         return originalFillText.call(this, text, ...args);
       };
-      HTMLAnchorElement.prototype.click = () => {};
-      initGeoPdfExport(fakeMap, button, status);
+      let pdfUrl;
+      HTMLAnchorElement.prototype.click = function() { pdfUrl = this.href; };
+      initGeoPdfExport(actualMap, button, status);
       const exportMap = async () => {
         button.click();
-        const deadline = Date.now() + 5000;
+        const deadline = Date.now() + 30000;
         while (button.disabled && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
         assert(!button.disabled, "A exportação não terminou.");
       };
       try {
         await exportMap();
         assert(status.textContent.startsWith("PDF gerado."), "A exportação móvel deve gerar o PDF.");
+        const exported = await PDFLib.PDFDocument.load(await (await fetch(pdfUrl)).arrayBuffer());
+        const exportContext = exported.context;
+        const exportPage = exported.getPages()[0];
+        const exportViewport = exportContext.lookup(exportContext.lookup(exportPage.node.get(name("VP"))).get(0));
+        const exportMeasure = exportContext.lookup(exportViewport.get(name("Measure")));
+        const points = exportContext.lookup(exportMeasure.get(name("GPTS"))).asArray().map((number) => number.asNumber());
+        const exportBounds = exportContext.lookup(exportViewport.get(name("BBox"))).asArray().map((number) => number.asNumber());
+        const objects = exportPage.node.Resources().lookup(name("XObject"));
+        const image = objects.lookup(objects.keys()[0]);
+        const imageWidth = image.dict.get(name("Width")).asNumber();
+        const imageHeight = image.dict.get(name("Height")).asNumber();
+        const content = exportContext.lookup(exportPage.node.Contents().get(0));
+        const operators = new TextDecoder().decode(PDFLib.decodePDFRawStream(content).decode());
+        const drawnSize = operators.match(/([\d.]+) 0 0 ([\d.]+) 0 0 cm\n1 0 0 1 0 0 cm\n\/Image-[^\s]+ Do/);
+        assert(drawnSize, "O PDF deve conter a imagem do mapa e suas dimensões físicas.");
+        const imageScale = Number(drawnSize[1]) / imageWidth;
+        const dpi = 72 / imageScale;
+        const targetDpi = matchMedia("(max-width: 800px)").matches ? 120 : 300;
+        assert(imageWidth === captured.width && imageHeight === captured.height &&
+          Math.abs(Number(drawnSize[2]) / imageHeight - imageScale) < 1e-10 &&
+          Math.abs(dpi - targetDpi) < 1e-8,
+        `A imagem no PDF deve ter ${targetDpi} DPI; obtidos ${dpi}.`);
+        const origin = actualMap.project(actualMap.getCenter())
+          .subtract([captureOptions.width / 2, captureOptions.height / 2]).round();
+        const offsetX = (imageWidth - exportPage.getWidth() / imageScale) / (2 * captureOptions.scale);
+        const offsetY = (imageHeight - (exportBounds[3] - exportBounds[1]) / imageScale) / (2 * captureOptions.scale);
+        const expectedNorthWest = actualMap.unproject(origin.add([offsetX, offsetY]));
+        assert(Math.abs(points[0] - expectedNorthWest.lat) < 1e-8 &&
+          Math.abs(points[1] - expectedNorthWest.lng) < 1e-8,
+        "O georreferenciamento deve corresponder aos pixels recortados da imagem de alta resolução.");
+        const originalNorthWest = actualMap.containerPointToLatLng([0, 0]);
+        const originalSouthEast = actualMap.containerPointToLatLng([305, 336]);
+        assert(points[0] >= originalNorthWest.lat && points[1] <= originalNorthWest.lng &&
+          points[2] <= originalSouthEast.lat && points[5] >= originalSouthEast.lng,
+        "Os limites geográficos ampliados devem conter toda a área original.");
+        assert(!document.getElementById("geopdf-export-map") && actualMap.getCenter().equals([0, 0]) && actualMap.getZoom() === 4,
+          "A exportação deve remover o mapa isolado e preservar a visualização original.");
+        assert(capturedLegend.width === 1100 && capturedLegend.height > 0 &&
+          footerText.includes("Focos de calor") && footerText.includes("Visualizar focos de calor"),
+        "O modelo deve capturar a legenda selecionada, mesmo com o painel oculto, e identificar modo e visualização.");
         assert(footerText.join(" ").includes("MODIS Aqua: Data NASA no centro: 02/02/2025") &&
           !footerText.join(" ").includes("VIIRS oculto: Data NASA no centro:"),
         "O rodapé deve incluir a data NASA das imagens visíveis, sem atribuir data às ocultas.");
@@ -115,11 +184,14 @@
           const pixel = captured.getContext("2d").getImageData(x, y, 1, 1).data;
           return pixel[0] > 200 && pixel[1] < 20 && pixel[2] < 20;
         };
-        assert(redAt(180, 150) && !redAt(120, 90),
+        assert(redAt(Math.floor(captured.width / 2), Math.floor(captured.height / 2)) && !redAt(10, 10),
           "O vetor deve manter a posição original sobre o mapa após a captura.");
-        container.querySelector(".leaflet-pane").style.transform = "translate(-25px, -20px)";
+        actualMap.setView([0, 10], 4, { animate: false });
+        const shiftedCenter = actualMap.getCenter();
         await exportMap();
-        assert(status.textContent.startsWith("PDF gerado.") && redAt(35, 50) && !redAt(180, 150),
+        assert(status.textContent.startsWith("PDF gerado.") &&
+          redAt(Math.floor(captured.width / 2 - 10 * 4096 / 360 * captureOptions.scale), Math.floor(captured.height / 2)) &&
+          !redAt(Math.floor(captured.width / 2), Math.floor(captured.height / 2)),
           "A posição do vetor deve acompanhar o deslocamento do mapa.");
         fixture.querySelector(".view-modes button.active").classList.remove("active");
         fixture.querySelector("#mode-anomaly").classList.add("active");
@@ -129,14 +201,53 @@
         "A exportação deve usar o estado existente para a análise de anomalias.");
         fixture.querySelector("#mode-anomaly").classList.remove("active");
         fixture.querySelector("#mode-fires").classList.add("active");
-        cloneWidth = 320;
+        changeLegend = true;
+        await exportMap();
+        assert(status.textContent.includes("As camadas mudaram durante a captura."),
+          "Uma legenda alterada durante a captura deve interromper a exportação.");
+        changeLegend = false;
+        changeWidth = true;
         await exportMap();
         assert(status.textContent.includes("O tamanho do mapa mudou durante a captura."),
           "Uma captura com dimensão alterada deve ser recusada.");
+        assert(!document.getElementById("geopdf-export-map") && actualMap.getCenter().equals(shiftedCenter),
+          "Uma falha deve remover o mapa isolado sem alterar o mapa original.");
+        changeWidth = false;
+        container.style.width = "500px";
+        container.style.height = "200px";
+        actualMap.invalidateSize({ animate: false });
+        const landscapeCenter = actualMap.getCenter();
+        const outside = [15, landscapeCenter.lng];
+        L.polygon([[14, landscapeCenter.lng - 1], [14, landscapeCenter.lng + 1],
+          [16, landscapeCenter.lng + 1], [16, landscapeCenter.lng - 1]],
+        { color: "red", fillColor: "red", fillOpacity: 1 }).addTo(actualMap);
+        assert(!actualMap.getBounds().contains(outside), "O vetor de teste deve estar fora da tela original.");
+        await exportMap();
+        const offset = actualMap.project(outside).y - actualMap.project(landscapeCenter).y;
+        assert(status.textContent.startsWith("PDF gerado.") && captured.height > 200 &&
+          redAt(Math.floor(captured.width / 2), Math.floor(captured.height / 2 + offset * captureOptions.scale)),
+        "A área acrescentada em uma tela horizontal deve renderizar os dados geográficos reais.");
+        const landscapePdf = await PDFLib.PDFDocument.load(await (await fetch(pdfUrl)).arrayBuffer());
+        const landscapeContext = landscapePdf.context;
+        const landscapeViewport = landscapeContext.lookup(landscapeContext.lookup(landscapePdf.getPages()[0].node.get(name("VP"))).get(0));
+        const landscapeMeasure = landscapeContext.lookup(landscapeViewport.get(name("Measure")));
+        const landscapePoints = landscapeContext.lookup(landscapeMeasure.get(name("GPTS"))).asArray().map((number) => number.asNumber());
+        const landscapeNorthWest = actualMap.containerPointToLatLng([0, 0]);
+        const landscapeSouthEast = actualMap.containerPointToLatLng([500, 200]);
+        assert(landscapePoints[0] >= landscapeNorthWest.lat && landscapePoints[1] <= landscapeNorthWest.lng &&
+          landscapePoints[2] <= landscapeSouthEast.lat && landscapePoints[5] >= landscapeSouthEast.lng,
+        "O georreferenciamento horizontal deve conter toda a extensão original.");
+        const unsupported = new (L.Layer.extend({ onAdd() {}, onRemove() {} }))().addTo(actualMap);
+        await exportMap();
+        assert(status.textContent.includes("Uma camada visível não permite exportação ampliada.") &&
+          !document.getElementById("geopdf-export-map") && actualMap.getCenter().equals(landscapeCenter),
+        "Uma camada não suportada deve interromper a exportação e limpar o mapa isolado.");
+        actualMap.removeLayer(unsupported);
       } finally {
         HTMLAnchorElement.prototype.click = originalClick;
         CanvasRenderingContext2D.prototype.fillText = originalFillText;
         window.html2canvas = originalHtml2canvas;
+        actualMap.remove();
         fixture.remove();
       }
       result.textContent = "PASS";
