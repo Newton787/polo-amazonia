@@ -11,7 +11,7 @@
 <body>
   <output id="result">RUNNING</output>
   <script type="module">
-    import { createGeoPdf, initGeoPdfExport } from "../assets/js/geopdf.js?v=4";
+    import { createGeoPdf, initGeoPdfExport } from "../assets/js/geopdf.js?v=5";
 
     const result = document.getElementById("result");
     const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -50,8 +50,13 @@
           </div>
         </div>
         <button id="export"></button><output id="status"></output>
-        <div id="mode-fires"></div><div id="mode-thermal"></div><div id="mode-anomaly"></div>
-        <div id="fires-status"></div><div id="thermal-status"></div><div id="load-status"></div>
+        <div class="view-modes">
+          <button id="mode-fires" class="active">Focos de calor</button><button id="mode-thermal"></button>
+          <button id="mode-anomaly">Anomalia Focos de calor</button><button id="mode-priority"></button>
+          <button id="mode-air"></button>
+        </div>
+        <div id="fires-status"></div><div id="thermal-status"></div><div id="anomaly-territory-status">Estado das anomalias para exportação.</div>
+        <div id="priority-status"></div><div id="air-status"></div>
         <div id="layers-list">
           <div class="layer-card"><span class="layer-card-title">MODIS Aqua</span><button class="layer-visibility" aria-pressed="true"></button><p class="layer-daily-status">Data NASA no centro: 02/02/2025 (UTC). Cobertura estimada por pixels; outras áreas podem ter lacunas.</p></div>
           <div class="layer-card"><span class="layer-card-title">VIIRS oculto</span><button class="layer-visibility" aria-pressed="false"></button><p class="layer-daily-status">Data NASA no centro: 03/02/2025 (UTC).</p></div>
@@ -116,6 +121,14 @@
         await exportMap();
         assert(status.textContent.startsWith("PDF gerado.") && redAt(35, 50) && !redAt(180, 150),
           "A posição do vetor deve acompanhar o deslocamento do mapa.");
+        fixture.querySelector(".view-modes button.active").classList.remove("active");
+        fixture.querySelector("#mode-anomaly").classList.add("active");
+        await exportMap();
+        assert(status.textContent.startsWith("PDF gerado.") &&
+          footerText.join(" ").includes("Estado das anomalias para exportação."),
+        "A exportação deve usar o estado existente para a análise de anomalias.");
+        fixture.querySelector("#mode-anomaly").classList.remove("active");
+        fixture.querySelector("#mode-fires").classList.add("active");
         cloneWidth = 320;
         await exportMap();
         assert(status.textContent.includes("O tamanho do mapa mudou durante a captura."),

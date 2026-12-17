@@ -1,15 +1,15 @@
 import { DISTRIBUTION_LEGEND, hexAt, hexCenter, hexVertices } from "./grid.js?v=6";
 import { prioritizeHexClicks } from "./anomaly-interaction.js";
-import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=74";
+import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=75";
 import { initThermalAnomaly, THERMAL_LEGEND_COLORS } from "./thermal-anomaly.js?v=34";
 import { initTimeZone } from "./time-zone.js";
 import { initLayersManager } from "./layers-manager.js?v=59";
 import { SOUTH_AMERICA_BOUNDS } from "./wind-layer.js?v=4";
 import { initLocationControl } from "./location-control.js?v=1";
-import { initGeoPdfExport } from "./geopdf.js?v=4";
+import { initGeoPdfExport } from "./geopdf.js?v=5";
 import { initPriorityAreas, PRIORITY_PERIMETER, PRIORITY_SYMBOL_RADIUS_METERS } from "./priority-areas.js?v=17";
 import { initCamsAirQuality } from "./cams-air-quality.js?v=33";
-import { renderMapLegend } from "./map-legend.js?v=1";
+import { renderMapLegend } from "./map-legend.js?v=2";
 import { dailyBackground } from "./card-sparkline.js";
 
 const $ = (id) => document.getElementById(id);

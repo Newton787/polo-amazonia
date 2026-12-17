@@ -71,6 +71,31 @@ export function formatTerritoryPercent(value, total) {
   return percent > 0 && percent < 0.05 ? "<0,1%" : `${formatPercent.format(percent)}%`;
 }
 
+export function drawTerritoryMask(context, size, features, project) {
+  context.clearRect(0, 0, size.x, size.y);
+  if (!features.length) return;
+  context.fillStyle = "#ff5252";
+  context.fillRect(0, 0, size.x, size.y);
+  context.globalCompositeOperation = "destination-out";
+  for (const feature of features) {
+    const geometry = feature.geometry;
+    const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+    for (const polygon of polygons) {
+      context.beginPath();
+      for (const ring of polygon) {
+        ring.forEach(([lng, lat], index) => {
+          const point = project([lat, lng]);
+          if (index === 0) context.moveTo(point.x, point.y);
+          else context.lineTo(point.x, point.y);
+        });
+        context.closePath();
+      }
+      context.fill("evenodd");
+    }
+  }
+  context.globalCompositeOperation = "source-over";
+}
+
 export function calcularVariacaoMensal(atual, anterior) {
   if (atual == null || anterior == null) return { texto: "—", tipo: "indisponivel" };
   if (![atual, anterior].every((value) => Number.isFinite(value) && value >= 0)) {
@@ -157,6 +182,9 @@ export function initOperationalFires(map, L) {
   const oldestFireOpacity = Number(fireStyles.getPropertyValue("--fire-90d-opacity").trim());
   const boundaryPane = map.createPane("territoryPane");
   boundaryPane.style.zIndex = "450";
+  const maskPane = map.createPane("territoryMaskPane");
+  maskPane.style.zIndex = "449";
+  maskPane.style.pointerEvents = "none";
   const firePane = map.createPane("firePane");
   firePane.style.zIndex = "470";
   firePane.style.pointerEvents = "none";
@@ -307,6 +335,39 @@ export function initOperationalFires(map, L) {
   function clearNavigationError() {
     navigationError.hidden = true;
   }
+
+  const TerritoryMaskLayer = L.Layer.extend({
+    onAdd(currentMap) {
+      this.map = currentMap;
+      this.canvas = L.DomUtil.create("canvas", "hex-canvas");
+      this.canvas.setAttribute("aria-hidden", "true");
+      this.canvas.style.opacity = "0.08";
+      maskPane.appendChild(this.canvas);
+      currentMap.on("move zoom resize", this.schedule, this);
+      this.schedule();
+    },
+    schedule() {
+      if (this.frame) cancelAnimationFrame(this.frame);
+      this.frame = requestAnimationFrame(() => { this.frame = null; this.draw(); });
+    },
+    draw() {
+      const size = this.map.getSize();
+      this.canvas.width = size.x;
+      this.canvas.height = size.y;
+      L.DomUtil.setPosition(this.canvas, this.map.containerPointToLayerPoint([0, 0]));
+      const layer = selection.kind === "estados" ? stateLayer :
+        selection.kind === "municipios" ? municipalityLayer : areaBoundaryLayers[selection.kind];
+      const idOf = (feature) => selection.kind === "estados" ? feature.properties.abbrev_state :
+        selection.kind === "municipios" ? String(feature.properties.code_muni) : feature.properties.area_id;
+      const features = layer ? layer.getLayers()
+        .filter((item) => selection.ids.has(idOf(item.feature)))
+        .map((item) => item.feature) : [];
+      drawTerritoryMask(this.canvas.getContext("2d"), size,
+        features.length === selection.ids.size ? features : [],
+        (latlng) => this.map.latLngToContainerPoint(latlng));
+    },
+  });
+  const territoryMask = new TerritoryMaskLayer().addTo(map);
 
   const FireLayer = L.Layer.extend({
     onAdd(currentMap) {
@@ -1541,7 +1602,7 @@ export function initOperationalFires(map, L) {
 
   function municipalityStyle(feature) {
     const active = selection.kind === "municipios" && selection.ids.has(String(feature.properties.code_muni));
-    return { color: active ? "#ff5252" : "#9ca9b9", weight: active ? 2 : 0.7, fillOpacity: active ? 0.08 : 0, fillColor: "#ff5252", pane: "territoryPane" };
+    return { color: active ? "#ff5252" : "#9ca9b9", weight: active ? 2 : 0.7, fillOpacity: 0, fillColor: "#ff5252", pane: "territoryPane" };
   }
 
   function areaBoundaryStyle(kind, feature) {
@@ -1557,7 +1618,7 @@ export function initOperationalFires(map, L) {
       color: active ? "#ff5252" : "#b9d1c5",
       weight: active ? 2 : 1,
       opacity: inScope ? 1 : 0,
-      fillOpacity: active ? 0.08 : 0,
+      fillOpacity: 0,
       fillColor: "#ff5252",
       pane: "territoryPane",
     };
@@ -1569,6 +1630,7 @@ export function initOperationalFires(map, L) {
     for (const kind of ["ucs", "tis"]) {
       if (areaBoundaryLayers[kind]) areaBoundaryLayers[kind].setStyle((feature) => areaBoundaryStyle(kind, feature));
     }
+    territoryMask.schedule();
   }
 
   async function syncAreaBoundaries(zoomIds = null) {
@@ -1620,6 +1682,7 @@ export function initOperationalFires(map, L) {
       }
       if (version !== boundaryVersion) return;
       const layer = areaBoundaryLayers[kind];
+      territoryMask.schedule();
       if (visible) {
         displayedBoundary = layer.addTo(map);
         displayedBoundary.setStyle((feature) => areaBoundaryStyle(kind, feature));
@@ -1699,6 +1762,7 @@ export function initOperationalFires(map, L) {
           });
         },
       }).addTo(map);
+      territoryMask.schedule();
       if (!municipalityLayer.getLayers().length) throw new Error("Nenhum limite municipal encontrado para os estados selecionados.");
       territoryStatus.textContent = "Selecione um município no mapa ou na lista.";
       if (zoomIds.size) {
@@ -1873,6 +1937,7 @@ export function initOperationalFires(map, L) {
           });
         },
       }).addTo(map);
+      territoryMask.schedule();
       territoryStatus.classList.remove("error");
       territoryStatus.textContent = "Selecione um estado no mapa ou na lista.";
       appendAddFilter();

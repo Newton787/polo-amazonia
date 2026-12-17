@@ -696,6 +696,11 @@
         const referenceLegendHeight = fireMapLegend.getBoundingClientRect().height;
         const referencePanelHeight = mapLegendPanel.getBoundingClientRect().height;
         const legendInfo = doc.querySelector("#fire-point-legend .polo-legend__info");
+        const legendInfoIcon = legendInfo.querySelector("img");
+        assert(legendInfoIcon && legendInfoIcon.alt === "" && legendInfoIcon.getAttribute("aria-hidden") === "true" &&
+          new URL(legendInfoIcon.src).pathname.endsWith("/assets/img/infoicon.png") &&
+          legendInfoIcon.getBoundingClientRect().width === 24 && legendInfoIcon.getBoundingClientRect().height === 24,
+        "O botão deve mostrar o ícone de 24 px sem duplicar seu nome acessível.");
         const legendDetails = doc.getElementById(legendInfo.getAttribute("aria-controls"));
         legendInfo.click();
         assert(!legendDetails.hidden && legendInfo.getAttribute("aria-expanded") === "true",

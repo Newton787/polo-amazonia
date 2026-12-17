@@ -1223,8 +1223,9 @@ button.polo-legend__segment[aria-pressed="false"] { outline: 2px dashed currentC
 .polo-legend__maximum span { color: #94a3b8; font-size: 10px; }
 .polo-legend__info {
   display: grid; flex: none; place-items: center; width: 32px; height: 38px; padding: 0; border: 0;
-  background: transparent; color: #cbd5e1; font: 700 17px var(--body); cursor: pointer;
+  background: transparent; cursor: pointer;
 }
+.polo-legend__info img { display: block; width: 24px; height: 24px; object-fit: contain; }
 .polo-legend__details {
   position: absolute; z-index: 3; right: 0; bottom: calc(100% + 8px); width: min(320px, 100%);
   box-sizing: border-box; overflow-y: auto; padding: 12px; border: 1px solid #475569; border-radius: 8px; background: #151b23;

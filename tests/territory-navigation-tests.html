@@ -50,7 +50,7 @@
   <section id="thermal-trend-section" hidden><button id="thermal-trend-back">Voltar</button><p id="thermal-trend-status"></p><div id="thermal-trend-content" hidden><div class="trend-visual" style="width: 320px"><canvas id="thermal-trend-chart"></canvas><div class="thermal-trend-dates"><span id="thermal-trend-start-date"></span><span id="thermal-trend-end-date"></span></div></div><p id="thermal-chart-error" hidden></p><div id="thermal-trend-values"></div></div></section>
   <p id="thermal-status"></p><span id="thermal-total"></span><span id="thermal-grouped"></span><span id="thermal-updated"></span>
   <script type="module">
-    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=74";
+    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, drawTerritoryMask, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=75";
     import { fireAgeBand, fireDisplayAgeBand, FIRE_AGE_BANDS, FIRE_DISPLAY_AGE_BANDS } from "../assets/js/fire-age.js?v=4";
     import { calcularVariacao24h, calcularVariacaoJanela, calcularSerieMediaMovel } from "../assets/js/fire-trend.js?v=14";
     import { initThermalAnomaly, thermalInactiveOpacity, thermalSeries } from "../assets/js/thermal-anomaly.js?v=33";
@@ -80,11 +80,13 @@
     };
     const states = {
       type: "FeatureCollection",
-      features: catalog.estados.map((item) => ({ properties: { abbrev_state: item.id } })),
+      features: catalog.estados.map((item) => ({ properties: { abbrev_state: item.id },
+        geometry: { type: "Polygon", coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] } })),
     };
     const municipalities = {
       type: "FeatureCollection",
-      features: catalog.municipios.map((item) => ({ properties: { abbrev_state: item.uf, code_muni: item.id } })),
+      features: catalog.municipios.map((item) => ({ properties: { abbrev_state: item.uf, code_muni: item.id },
+        geometry: { type: "Polygon", coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] } })),
     };
     const boundaries = Object.fromEntries(["ucs", "tis"].map((kind) => [kind, {
       type: "FeatureCollection",
@@ -294,6 +296,22 @@
       },
     };
     const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const maskCanvas = document.createElement("canvas");
+    maskCanvas.width = 100;
+    maskCanvas.height = 100;
+    const maskContext = maskCanvas.getContext("2d");
+    const rectangle = (x1, y1, x2, y2) => [[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]];
+    const maskFeatures = [
+      { geometry: { type: "Polygon", coordinates: [rectangle(10, 10, 60, 60), rectangle(20, 20, 30, 30)] } },
+      { geometry: { type: "MultiPolygon", coordinates: [[rectangle(40, 40, 70, 70)], [rectangle(80, 80, 90, 90)]] } },
+    ];
+    const maskAlpha = (x, y) => maskContext.getImageData(x, y, 1, 1).data[3];
+    drawTerritoryMask(maskContext, { x: 100, y: 100 }, maskFeatures, ([lat, lng]) => ({ x: lng, y: lat }));
+    assert(maskAlpha(5, 5) === 255 && maskAlpha(15, 15) === 0 && maskAlpha(25, 25) === 255 &&
+      maskAlpha(50, 50) === 0 && maskAlpha(85, 85) === 0,
+    "A máscara deve preservar interiores, ilhas e sobreposições e sombrear o exterior e os vazios.");
+    drawTerritoryMask(maskContext, { x: 100, y: 100 }, [], () => ({}));
+    assert(maskAlpha(5, 5) === 0, "Limpar a seleção deve remover a máscara.");
     const menu = document.getElementById("territory-menu");
     const path = document.getElementById("territory-breadcrumb");
     const clickText = (root, text) => {
@@ -839,6 +857,9 @@
       assert(path.textContent.includes("2 municípios") && total() === "2" && fitted.length === beforeMunicipalityFit &&
         vibrations === 2 && !clearMobile.hidden,
       "O mesmo gesto deve combinar municípios sem reenquadrar ou descartar seus limites.");
+      assert(municipality("1").style.fillOpacity === 0 && municipality("2").style.fillOpacity === 0 &&
+        panes.territoryMaskPane.style.pointerEvents === "none",
+      "Municípios selecionados devem manter o interior limpo e a máscara não deve bloquear o mapa.");
       clearMobile.click();
       assert(clearMobile.hidden && path.querySelectorAll("button").length === 1,
         "Limpar municípios deve restaurar a Amazônia Legal.");

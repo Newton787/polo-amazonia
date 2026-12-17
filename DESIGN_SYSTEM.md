@@ -173,6 +173,9 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   A exportação informa erros de carregamento ou captura em vez de omitir imagens.
 - A navegação territorial apresenta um botão “+” vermelho na mesma linha do
   caminho. O botão permanece acessível quando o caminho rola.
+- Na seleção territorial, o contorno permanece destacado e uma máscara vermelha
+  translúcida cobre o exterior da união dos territórios selecionados; o interior
+  permanece limpo. Ao limpar a seleção, a máscara desaparece.
 - No celular, mantenha o toque sobre um estado ou município para iniciar a
   seleção múltipla; toques seguintes acrescentam territórios do mesmo tipo.
   O mapa não reenquadra durante a seleção. A aba vermelha à esquerda limpa o

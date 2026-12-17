@@ -136,7 +136,14 @@ export function renderMapLegend(container, config) {
   const hint = element("span", "polo-legend__hint", "Deslize →");
   hint.hidden = true;
   hint.setAttribute("aria-hidden", "true");
-  const info = element("button", "polo-legend__info", "ⓘ");
+  const info = element("button", "polo-legend__info");
+  const infoIcon = element("img");
+  infoIcon.src = new URL("../img/infoicon.png", import.meta.url);
+  infoIcon.width = 24;
+  infoIcon.height = 24;
+  infoIcon.alt = "";
+  infoIcon.setAttribute("aria-hidden", "true");
+  info.append(infoIcon);
   info.type = "button";
   info.setAttribute("aria-label", `Informações sobre ${config.title}`);
   info.setAttribute("aria-expanded", "false");
