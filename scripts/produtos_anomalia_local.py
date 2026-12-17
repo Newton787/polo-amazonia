@@ -16,8 +16,8 @@ import numpy as np
 
 if __package__:
     from .anomalia_local import (
-            DailyCounts, LOCAL_CONFIG, analyze_local_period, anomaly_limit, has_coverage,
-            historical_periods, read_temporal_sources,
+            DailyCounts, LOCAL_CONFIG, add_persistence, analyze_local_period, anomaly_areas, anomaly_limit,
+            has_coverage, historical_periods, read_temporal_sources,
         )
     from .atribuicao_territorial_focos import AMAZONIA_ID, aggregate_territorial_foci, territory_id
     from .atualiza_fishnet_temporal import ANNUAL_URL, MONTHLY_URL, download_source
@@ -29,8 +29,8 @@ if __package__:
     from .incremental_fishnet import file_hash
 else:
     from anomalia_local import (
-        DailyCounts, LOCAL_CONFIG, analyze_local_period, anomaly_limit, has_coverage,
-        historical_periods, read_temporal_sources,
+        DailyCounts, LOCAL_CONFIG, add_persistence, analyze_local_period, anomaly_areas, anomaly_limit,
+        has_coverage, historical_periods, read_temporal_sources,
     )
     from atribuicao_territorial_focos import AMAZONIA_ID, aggregate_territorial_foci, territory_id
     from atualiza_fishnet_temporal import ANNUAL_URL, MONTHLY_URL, download_source
@@ -48,6 +48,15 @@ FLAGGED = {"atipico", "atipico_recorde"}
 
 class SourceMismatchError(ValueError):
     pass
+
+
+def attach_areas(analyses):
+    """Groups of three or more neighboring anomalous cells, with persistence across longer windows of the same mode."""
+    for mode in {mode for mode, _ in analyses}:
+        products = {days: payload for (key, days), payload in analyses.items() if key == mode}
+        for payload in products.values():
+            payload["areas"] = anomaly_areas(payload["celulas"])
+        add_persistence(products)
 
 
 def build_products(payload, memberships, layers, catalog, mode, days, updated_at):
@@ -313,6 +322,7 @@ def export_products(db, boundary, layers, catalog, now, output_dir, source_dir):
                 last_utc = min(end + timedelta(days=1), utc_today)
                 needed_days.update(first + timedelta(days=n)
                                    for n in range((last_utc - first).days + 1))
+    attach_areas(analyses)
     source_dir = Path(source_dir)
     source_dir.mkdir(parents=True, exist_ok=True)
     inputs, missing, verified = [], {}, []

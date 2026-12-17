@@ -53,6 +53,29 @@ export function calcularSerieMediaMovel(valores, dias) {
   });
 }
 
+function calcularEvolucao(dados, selecionada) {
+  const valores = dados.days.map((day) => day.value);
+  const diasDoGrafico = dados.currentDay ? [...dados.days, dados.currentDay] : dados.days;
+  const changes = windows.map((days) => {
+    const resultado = days === 1
+      ? calcularVariacao24h(dados.rolling?.atual, dados.rolling?.anterior)
+      : calcularVariacaoJanela(valores, days);
+    const total = (media) => media == null ? null : Math.round(media * days);
+    return {
+      days, tipo: resultado.tipo, texto: resultado.texto,
+      current: days === 1 ? dados.rolling?.atual ?? null : total(resultado.atual),
+      previous: days === 1 ? dados.rolling?.anterior ?? null : total(resultado.anterior),
+    };
+  });
+  const meanDays = selecionada === 1 ? 3 : selecionada;
+  const serie = calcularSerieMediaMovel(diasDoGrafico.map((day) => day.value), meanDays);
+  const days = diasDoGrafico.slice(-30).map((day, offset) => ({
+    date: day.date, value: day.value, partial: Boolean(day.partial),
+    mean: serie[serie.length - Math.min(30, diasDoGrafico.length) + offset],
+  }));
+  return { days, meanDays, changes, selectedDays: selecionada };
+}
+
 export function initEvolucaoFocos({ canvas, buttons, status, chartError, legendMean, note, valuesContainer }) {
   let selecionada = 7;
   let chart;
@@ -63,16 +86,11 @@ export function initEvolucaoFocos({ canvas, buttons, status, chartError, legendM
   const interval = (day) => `${formatDateTime(startOfDay(day))} – ${formatDateTime(endOfDay(day))}${day.partial ? " (parcial, fim inclusivo)" : " (fim exclusivo)"}`;
 
   function atualizar() {
-    const valores = dados.days.map((day) => day.value);
-    const diasDoGrafico = dados.currentDay ? [...dados.days, dados.currentDay] : dados.days;
-    const valoresDoGrafico = diasDoGrafico.map((day) => day.value);
-    const resultados = new Map(windows.map((dias) => [dias, dias === 1
-      ? calcularVariacao24h(dados.rolling?.atual, dados.rolling?.anterior)
-      : calcularVariacaoJanela(valores, dias)]));
+    const { days: exibidos, meanDays: linhaDias, changes } = calcularEvolucao(dados, selecionada);
     for (const button of buttons) {
       const dias = Number(button.dataset.trendDays);
       const ativo = dias === selecionada;
-      const resultado = resultados.get(dias);
+      const resultado = changes.find((change) => change.days === dias);
       const value = button.querySelector(".trend-change");
       value.textContent = resultado.texto;
       value.style.setProperty("--variation-length", String(resultado.texto.length));
@@ -86,11 +104,6 @@ export function initEvolucaoFocos({ canvas, buttons, status, chartError, legendM
       button.setAttribute("aria-label", `${nome}: ${significado[resultado.tipo]}, ${resultado.texto}`);
     }
 
-    const linhaDias = selecionada === 1 ? 3 : selecionada;
-    const serie = calcularSerieMediaMovel(valoresDoGrafico, linhaDias);
-    const exibidos = diasDoGrafico.slice(-30).map((day, offset) => ({
-      ...day, mean: serie[serie.length - Math.min(30, diasDoGrafico.length) + offset],
-    }));
     legendMean.textContent = `Média móvel (${linhaDias}d)`;
     note.hidden = selecionada !== 1;
     valuesContainer.replaceChildren();
@@ -100,7 +113,7 @@ export function initEvolucaoFocos({ canvas, buttons, status, chartError, legendM
         ? `Últimas 24h (${integer.format(dados.rolling.atual)} focos) vs. 24h anteriores · gráfico inclui dia corrente parcial`
         : "Comparação de 24 horas indisponível.";
     } else if (exibidos.length) {
-      const media = serie[serie.length - 1];
+      const media = exibidos[exibidos.length - 1].mean;
       const detalhe = media == null ? "histórico insuficiente" : `${decimal.format(media)}/dia`;
       const cobertura = dados.currentDay ? " · inclui dia corrente parcial" : "";
       status.textContent = `${shortTime(startOfDay(exibidos[0]))}–${shortTime(endOfDay(exibidos[exibidos.length - 1]))} · média móvel de ${selecionada}d (${detalhe})${cobertura} · ${getTimeZone()}`;
@@ -255,5 +268,8 @@ export function initEvolucaoFocos({ canvas, buttons, status, chartError, legendM
       buttons[next].focus();
     });
   }
-  return { render(next) { dados = next; atualizar(); } };
+  return {
+    render(next) { dados = next; atualizar(); },
+    getSeries(next) { return calcularEvolucao(next, selecionada); },
+  };
 }

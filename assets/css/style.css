@@ -372,6 +372,13 @@ button, a { transition: color var(--transition-fast), background-color var(--tra
 .sidebar { width: 390px; display: flex; flex-direction: column; background: var(--bg-secondary); border-left: 1px solid var(--border-default); min-height: 0; }
 .sidebar-panel-viewport, .sidebar-panel-track { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .sidebar-body { padding: 31px 28px 20px; overflow-y: auto; flex: 1; scrollbar-color: var(--bg-hover) var(--bg-secondary); scrollbar-width: thin; }
+.report-export { margin-top: 8px; }
+.report-export-button { width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid var(--button-pressed);
+  border-radius: var(--radius-sm); background: var(--button-pressed); color: #fff; font: 700 13px var(--display);
+  cursor: pointer; }
+.report-export-button:hover:not(:disabled) { background: var(--button-primary); border-color: var(--button-primary); }
+.report-export-button:disabled { cursor: wait; opacity: .65; }
+.report-export-status { display: block; margin-top: 10px; color: var(--text-secondary); font-size: 11px; line-height: 1.45; }
 .eyebrow { display: flex; align-items: center; gap: 9px; color: var(--text-secondary); font-size: 10px; letter-spacing: .17em; font-weight: 700; }
 .eyebrow-line { width: 25px; height: 2px; background: var(--brand-interactive); }
 .polo-scroll-invite { display: none; }

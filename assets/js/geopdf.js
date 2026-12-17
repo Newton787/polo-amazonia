@@ -88,7 +88,11 @@ function buttonText(button) {
     .join("").replace(/\s+/g, " ").trim() : "";
 }
 
-function loadLogo() {
+export function prepareGeoPdfLibraries() {
+  return Promise.all(LIBRARIES.map(loadLibrary));
+}
+
+export function loadLogo() {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
@@ -160,7 +164,7 @@ function footerCanvas(legend, lines) {
   return canvas;
 }
 
-function canvasBytes(canvas) {
+export function canvasBytes(canvas) {
   return new Promise((resolve, reject) => {
     canvas.toBlob(async (blob) => {
       if (!blob) { reject(new Error("Não foi possível gerar a imagem do mapa.")); return; }
@@ -220,21 +224,29 @@ export async function createGeoPdf(PDFLib, mapCanvas, header, footer, northWest,
   return pdf.save({ useObjectStreams: false });
 }
 
-function exportDimensions(size, header, footer, dpi) {
-  const height = PAGE_HEIGHT - (header.height / header.width + footer.height / footer.width) * PAGE_WIDTH;
-  if (height < 100) throw new Error("A legenda e as informações são grandes demais para caber na página do PDF.");
-  const ratio = PAGE_WIDTH / height;
+export function exportAreaDimensions(size, ratio, widthPoints, heightPoints, dpi) {
+  if (![ratio, widthPoints, heightPoints, dpi].every((value) => Number.isFinite(value) && value > 0)) {
+    throw new Error("As dimensões da área de exportação são inválidas.");
+  }
   let width = Math.ceil(Math.max(size.x, size.y * ratio));
   let mapHeight = Math.ceil(Math.max(size.y, size.x / ratio));
-  // Keep a pixel in reserve for canvas rounding before cropping to the page.
-  const pixelsWide = Math.ceil(PAGE_WIDTH * dpi / 72) + 1;
-  const pixelsHigh = Math.ceil(height * dpi / 72) + 1;
+  const pixelsWide = Math.ceil(widthPoints * dpi / 72) + 1;
+  const pixelsHigh = Math.ceil(heightPoints * dpi / 72) + 1;
   const padding = Math.ceil(2 / Math.max(pixelsWide / width, pixelsHigh / mapHeight)) + 2;
   width += padding;
   mapHeight += padding;
   const scale = Math.max(pixelsWide / width, pixelsHigh / mapHeight);
-  if (width > 14400 || mapHeight > 14400) throw new Error("A dimensão do mapa não é compatível com a exportação em PDF.");
+  if (width > 14400 || mapHeight > 14400 || Math.ceil(width * scale) > 14400 ||
+      Math.ceil(mapHeight * scale) > 14400) {
+    throw new Error("A dimensão do mapa não é compatível com a exportação em PDF.");
+  }
   return { width, height: mapHeight, ratio, scale, dpi };
+}
+
+function exportDimensions(size, header, footer, dpi) {
+  const height = PAGE_HEIGHT - (header.height / header.width + footer.height / footer.width) * PAGE_WIDTH;
+  if (height < 100) throw new Error("A legenda e as informações são grandes demais para caber na página do PDF.");
+  return exportAreaDimensions(size, PAGE_WIDTH / height, PAGE_WIDTH, height, dpi);
 }
 
 function exportBounds(map, size, canvas) {
@@ -270,7 +282,7 @@ async function waitForExportLayers(map, errors) {
   throw new Error("O carregamento da área ampliada demorou demais. Tente novamente.");
 }
 
-async function captureExpandedMap(source, size) {
+export async function captureExpandedMap(source, size, { omitPopups = false } = {}) {
   const L = window.L;
   const container = document.createElement("div");
   container.id = "geopdf-export-map";
@@ -298,6 +310,7 @@ async function captureExpandedMap(source, size) {
     const canvasRenderers = new Map();
     for (const layer of layers) {
       if (children.has(layer) || layer instanceof L.LayerGroup || layer instanceof L.Renderer) continue;
+      if (omitPopups && layer instanceof L.Popup) continue;
       if (typeof layer.isLoading === "function" && layer.isLoading()) {
         throw new Error("Há camadas carregando. Aguarde antes de exportar.");
       }
@@ -414,7 +427,7 @@ function mapDescription(map) {
   ];
 }
 
-function mapTitles() {
+export function mapTitles() {
   const activeMode = document.querySelector(".view-modes button.active");
   const title = buttonText(activeMode) || "Análise territorial";
   const selector = activeMode?.id === "mode-fires" ? "[data-fire-visualization][aria-pressed='true']" :
@@ -435,14 +448,15 @@ function viewSignature() {
   });
 }
 
-async function captureLegend() {
+export async function captureLegend(scale = 1, width = 1100) {
   const panel = document.getElementById("map-legend-panel");
+  const compact = width < 1100;
   return window.html2canvas(panel, {
-    backgroundColor: null, scale: 1, useCORS: true, windowWidth: LAYOUT_WIDTH + 100,
+    backgroundColor: null, scale, useCORS: true, windowWidth: LAYOUT_WIDTH + 100,
     onclone: (doc) => {
       const clone = doc.getElementById("map-legend-panel");
       clone.hidden = false;
-      Object.assign(clone.style, { position: "fixed", left: "0", top: "0", width: "1100px", maxWidth: "none", margin: "0" });
+      Object.assign(clone.style, { position: "fixed", left: "0", top: "0", width: `${width}px`, maxWidth: "none", margin: "0" });
       clone.querySelector("#map-legend-tabs")?.remove();
       clone.querySelectorAll(".polo-legend__info, .polo-legend__hint, .polo-legend__details, .map-layer-legend-hint")
         .forEach((element) => element.remove());
@@ -453,6 +467,20 @@ async function captureLegend() {
       clone.querySelectorAll(".polo-legend__scale").forEach((element) => {
         element.style.flex = "1 1 100%";
       });
+      // Narrow captures share each row instead of stretching a wrapped item across the panel.
+      if (compact) {
+        clone.querySelectorAll(".polo-legend__scale > li").forEach((element) => {
+          Object.assign(element.style, { flex: "1 1 0", minWidth: "max-content" });
+        });
+        clone.querySelectorAll(".polo-legend__segment").forEach((element) => {
+          Object.assign(element.style, { minWidth: "0", paddingLeft: "4px", paddingRight: "4px" });
+        });
+        // The narrow capture is reduced on the page; keep small legend text readable.
+        const view = doc.defaultView;
+        [...clone.querySelectorAll("*")]
+          .filter((element) => parseFloat(view.getComputedStyle(element).fontSize) < 10)
+          .forEach((element) => { element.style.fontSize = "10px"; });
+      }
       const visibility = clone.querySelector("#map-legend-visibility");
       if (visibility) visibility.style.position = "static";
     },
@@ -486,7 +514,7 @@ export function initGeoPdfExport(map, button, status) {
     map.on("movestart zoomstart resize layeradd layerremove", markMoved);
     try {
       report("Preparando exportação georreferenciada…");
-      const [, logo] = await Promise.all([Promise.all(LIBRARIES.map(loadLibrary)), loadLogo()]);
+      const [, logo] = await Promise.all([prepareGeoPdfLibraries(), loadLogo()]);
       const container = map.getContainer();
       const size = map.getSize();
       if (size.x < 100 || size.y < 100) throw new Error("A área do mapa é pequena demais para exportar.");

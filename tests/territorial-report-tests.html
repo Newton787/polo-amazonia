@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>POLO territorial report tests</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"
+    integrity="sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI" crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"
+    integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous"></script>
+</head>
+<body>
+  <output id="result">RUNNING</output>
+  <div id="map" style="width:305px;height:336px"></div>
+  <div class="view-modes"><button id="mode-fires" class="active">Focos de calor</button></div>
+  <div id="map-place">Manaus - AM</div>
+  <div id="map-legend-panel" hidden>
+    <div id="map-legend-tabs"></div>
+    <div id="map-legend-content"><div id="layer-map-legend">Idade dos focos</div></div>
+  </div>
+  <p id="thermal-status">Carregando anomalias térmicas…</p>
+  <p id="priority-status">Selecione a análise para carregar as áreas.</p>
+  <button id="export" type="button">Gerar relatório</button>
+  <output id="status"></output>
+  <script type="module">
+    import { initTerritorialReport } from "../assets/js/territorial-report.js?v=6";
+    const result = document.getElementById("result");
+    const assert = (condition, message) => { if (!condition) throw new Error(message); };
+    const end = "2026-12-17T16:10:00Z";
+    const months = Array.from({ length: 12 }, (_, index) => ({
+      name: new Date(2026, index, 1).toLocaleString("pt-BR", { month: "long" }),
+      value: index + 1, average: 4, partial: index === 11, previous: "—", reference: "—",
+    }));
+    let selectedId = "1302603";
+    const sources = {
+      getSelection: () => ({ kind: "municipios", ids: [selectedId] }),
+      fires: async () => ({
+        name: "Manaus - AM", kind: "municipios", stateScope: "Amazonas", ranking: [],
+        total: 13, updated: end, sensors: [{ name: "NOAA-20", count: 8 }, { name: "NOAA-21", count: 5 }],
+        bands: [{ label: "6–12 h", count: 13, color: "#f904bf" }],
+        trend: {
+          days: [{ date: "2026-12-16", value: 4, mean: 3 }, { date: "2026-12-17", value: 9, mean: 5, partial: true }],
+          meanDays: 7, selectedDays: 7, changes: [{ days: 7, tipo: "alta", texto: "▲ Novo" }],
+        },
+        monthly: { rows: months, year: 2026, end },
+      }),
+      thermal: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return { end, active: 2, total: 17, historyError: "Histórico horário indisponível." };
+      },
+      anomaly: async () => ({
+        selection: { kind: "municipios" }, territories: [{ id: "municipios:1302603" }],
+        orderedIds: ["1_2"], analyzed: 12, recordCount: 1, areaCount: 0, whereKind: "HEXÁGONOS",
+        places: { "1_2": [{ name: "Manaus", state: "AM", count: 7 }, { name: "Iranduba", state: "AM", count: 14 }] },
+        whereItems: [{ id: "1_2", atual: 21, limite: 9, territorios: [{ id: "municipios:1302603", focos_dentro: 7 }] }],
+      }),
+      priority: async () => { throw new Error("HTTP 503"); },
+      air: async () => ({ date: "2026-12-16", adjustment: "PM2,5 sem ajuste." }),
+    };
+    function pageText(page) {
+      const contents = page.node.Contents();
+      const stream = PDFLib.decodePDFRawStream(contents.lookup(0)).decode();
+      const operators = new TextDecoder().decode(stream);
+      return [...operators.matchAll(/<([0-9A-F]+)> Tj/g)]
+        .map(([, hex]) => PDFLib.PDFHexString.of(hex).decodeText()).join("\n");
+    }
+    const map = L.map("map", { zoomControl: false, zoomAnimation: false }).setView([-3, -60], 5);
+    L.polygon([[-5, -62], [-5, -58], [-1, -58], [-1, -62]], {
+      color: "#ef4444", fillColor: "#ef4444", fillOpacity: 0.6,
+    }).addTo(map);
+    let pdfUrl;
+    const originalClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function() { if (this.download) pdfUrl = this.href; };
+    const popup = L.popup({ autoPan: false }).setLatLng(map.getCenter()).setContent("Ponto consultado").openOn(map);
+    const button = document.getElementById("export");
+    const status = document.getElementById("status");
+    initTerritorialReport(map, button, status, sources);
+    async function generate() {
+      pdfUrl = null;
+      button.click();
+      const deadline = Date.now() + 120000;
+      while (button.disabled && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert(!button.disabled, "A geração do relatório deve terminar.");
+    }
+    try {
+      const before = map.getCenter();
+      await generate();
+      assert(status.textContent.startsWith("Relatório gerado. Há dados indisponíveis"),
+        "A geração parcial deve sinalizar os produtos indisponíveis.");
+      const pdf = await PDFLib.PDFDocument.load(await (await fetch(pdfUrl)).arrayBuffer());
+      assert(pdf.getPageCount() >= 2 && pdf.getTitle().includes("Manaus - AM"),
+        "O PDF deve preservar a seleção e usar páginas conforme o conteúdo.");
+      assert(!document.getElementById("geopdf-export-map") && map.getCenter().equals(before) && map.hasLayer(popup),
+        "O relatório não deve alterar o mapa nem fechar o ponto consultado.");
+      const pages = pdf.getPages().map(pageText);
+      const text = pages.join("\n");
+      assert(text.includes("MUNICÍPIO / AMAZONAS") && text.includes("21 / 9 / 7") && text.includes("apenas 7 focos") &&
+        !text.includes("Distribuição dos focos"), "O município deve distinguir a célula inteira do recorte e não competir consigo mesmo.");
+      assert(text.includes("Manaus (AM)") && text.includes("célula 1_2 · +1 município"),
+        "As células em anomalia devem ser identificadas pelo município, sem perder o código da célula.");
+      assert(text.includes("Nos últimos 7 dias completos, houve detecções após um período sem registros"),
+        "A interpretação da janela escolhida deve explicar a base anterior igual a zero.");
+      assert(text.includes("4 focos em 16/12/2026") && text.includes("Média móvel de 7 dias") &&
+        pages.some((page) => page.includes("Janeiro") && page.includes("Dezembro") && page.includes("parcial")),
+      "O PDF deve ter texto pesquisável, excluir o dia parcial do máximo e manter o gráfico mensal inteiro.");
+      assert(text.includes("Detectadas em 72 horas\n17") && text.includes("HTTP 503") &&
+        !/Carregando|Selecione|Não há áreas prioritárias/.test(text),
+      "O relatório deve aguardar produtos e diferenciar uma falha de uma contagem zerada.");
+      assert(pdf.getPages().slice(1).every((page) =>
+        page.node.Resources().lookup(PDFLib.PDFName.of("XObject")).keys().length === 1),
+      "Fora da capa, só a marca pode ser uma imagem; gráficos e texto devem ser vetoriais.");
+      const resources = pdf.getPages()[0].node.Resources();
+      const objects = resources.lookup(PDFLib.PDFName.of("XObject"));
+      const scale = (innerWidth <= 800 ? 120 : 300) / 72;
+      assert(objects.keys().some((key) => {
+        const image = objects.lookup(key).dict;
+        const width = image.get(PDFLib.PDFName.of("Width")).asNumber();
+        const height = image.get(PDFLib.PDFName.of("Height")).asNumber();
+        return width >= 535.28 * scale && width < 535.28 * scale + 5 &&
+          height >= 332 * scale && height < 332 * scale + 5;
+      }),
+        "O mapa da capa deve respeitar a resolução de saída do dispositivo.");
+      const pending = generate();
+      selectedId = "1302702";
+      await pending;
+      assert(!pdfUrl && status.textContent.includes("filtros mudaram"),
+        "Uma mudança de território durante a geração deve impedir a mistura de recortes, mesmo sem mudança no título.");
+      result.textContent = "PASS";
+    } catch (error) {
+      result.textContent = `FAIL: ${error.message}`;
+      console.error(error);
+    } finally {
+      HTMLAnchorElement.prototype.click = originalClick;
+      map.remove();
+    }
+  </script>
+</body>
+</html>

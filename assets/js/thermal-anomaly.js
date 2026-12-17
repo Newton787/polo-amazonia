@@ -1,11 +1,51 @@
 import { formatDateTime, getTimeZone, onTimeZoneChange } from "./time-zone.js";
-import { initThermalCountTrend } from "./thermal-count-trend.js?v=6";
+import { initThermalCountTrend, thermalCountAnalysis, thermalCountSeries } from "./thermal-count-trend.js?v=6";
 
 export const THERMAL_LEGEND_COLORS = { active: "var(--brand-highlight)", inactive: "#94a3b8", outline: "#fff3c4" };
 const formatNumber = new Intl.NumberFormat("pt-BR");
 const formatDecimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 const areaKinds = ["estados", "municipios", "ucs", "tis"];
 const intervalMs = 10 * 60 * 1000;
+
+async function readData(signal) {
+  const response = await fetch("./data/live/anomalia_termica.geojson", { cache: "no-store", signal });
+  if (!response.ok) throw new Error(`Dados indisponíveis (HTTP ${response.status}).`);
+  const next = await response.json();
+  if (next.type !== "FeatureCollection" || !Array.isArray(next.features) || !next.metadata ||
+      next.metadata.source !== "NOAA GOES-19 ABI-L2-FDCF" ||
+      next.metadata.window_minutes !== 72 * 60 ||
+      Number.isNaN(Date.parse(next.metadata.generated_utc)) ||
+      Number.isNaN(Date.parse(next.metadata.latest_scan_utc)) ||
+      Number.isNaN(Date.parse(next.metadata.window_end_utc)) ||
+      (next.metadata.latest_detection_utc !== null && Number.isNaN(Date.parse(next.metadata.latest_detection_utc))) ||
+      next.features.some((feature) => {
+        const p = feature.properties;
+        const coords = feature.geometry?.coordinates;
+        return feature.geometry?.type !== "Point" || !Array.isArray(coords) || coords.length !== 2 ||
+          !coords.every(Number.isFinite) || Math.abs(coords[0]) > 180 || Math.abs(coords[1]) > 90 ||
+          !p || p.satellite !== "GOES-19" || Number.isNaN(Date.parse(p.acq_datetime_utc)) ||
+          typeof p.active !== "boolean" ||
+          p.active !== (Math.floor(Date.parse(p.acq_datetime_utc) / 3600000) ===
+            Math.floor(Date.parse(next.metadata.window_end_utc) / 3600000)) ||
+          !Number.isSafeInteger(p.cluster_id) || p.cluster_id < 1 ||
+          !Number.isSafeInteger(p.cluster_count) || p.cluster_count < 1 ||
+          !Array.isArray(p.interval_frp) || !p.interval_frp.length || p.interval_frp.some((slot) =>
+            !/^\d{4}-\d{2}-\d{2}T\d{2}:[0-5]0:00Z$/.test(slot.interval_utc) ||
+            Number.isNaN(Date.parse(slot.interval_utc)) ||
+            (slot.frp_mean !== null && (!Number.isFinite(slot.frp_mean) || slot.frp_mean < 0)) ||
+            !Number.isSafeInteger(slot.frp_count) || slot.frp_count < 0 ||
+            !Number.isSafeInteger(slot.detection_count) || slot.detection_count < 1 ||
+            slot.frp_count > slot.detection_count || (slot.frp_count === 0) !== (slot.frp_mean === null)) ||
+          !p.areas || areaKinds.some((kind) => !Array.isArray(p.areas[kind]));
+      }) || (next.features.length && !next.metadata.latest_detection_utc)) {
+    throw new Error("Formato dos dados de anomalia térmica inválido.");
+  }
+  return next;
+}
+
+function isStale(metadata) {
+  return Date.now() - Date.parse(metadata.latest_scan_utc) > 40 * 60 * 1000;
+}
 
 function validHistory(history, latest) {
   const lastHour = Math.floor(Date.parse(latest) / 3600000) * 3600000;
@@ -16,6 +56,16 @@ function validHistory(history, latest) {
         group && Number.isSafeInteger(group.count) && group.count > 0 && group.areas &&
         areaKinds.every((kind) => Array.isArray(group.areas[kind]) && group.areas[kind].every((id) => typeof id === "string"))));
     });
+}
+
+function getHistoryError({ history, metadata }) {
+  if (history === undefined) return "Histórico horário indisponível; é necessário atualizar o processamento térmico.";
+  if (!validHistory(history, metadata.window_end_utc)) return "Histórico horário indisponível: dados inválidos.";
+  return null;
+}
+
+function activeCount(features) {
+  return features.filter((feature) => feature.properties.active).length;
 }
 
 export function thermalInactiveOpacity(detection, latest, windowMinutes) {
@@ -85,6 +135,31 @@ export function initThermalAnomaly(map, L, territory, imageControl) {
   let popupTimes = [];
   let unsubscribeImage = null;
   let visibleCategories = new Set(["active", "inactive"]);
+
+  const matchesSelection = (areas) => territory.matchesSelection(areas);
+  const matchingFeatures = (dataset) => dataset.features.filter((feature) => matchesSelection(feature.properties.areas));
+
+  async function getReportData() {
+    const dataset = data ?? await readData();
+    const { metadata, history } = dataset;
+    const features = matchingFeatures(dataset);
+    const end = metadata.window_end_utc;
+    const historyError = getHistoryError(dataset);
+    const button = document.querySelector('[data-thermal-count-hours][aria-pressed="true"]');
+    const hours = Number(button?.dataset.thermalCountHours ?? 24);
+    const slots = historyError ? [] : thermalCountSeries(history, end, hours, matchesSelection);
+    const cluster = features.find((feature) => feature.properties.cluster_id === selectedCluster)?.properties;
+    let selected = null;
+    if (cluster) {
+      const { slots, change } = thermalSeries(cluster.interval_frp, cluster.acq_datetime_utc);
+      selected = { id: cluster.cluster_id, slots, change };
+    }
+    return {
+      active: activeCount(features), total: features.length, end, generated: metadata.generated_utc,
+      stale: isStale(metadata), missingScans: metadata.missing_scans,
+      slots, ...thermalCountAnalysis(slots), historyError, selected,
+    };
+  }
 
   function clearTrend(message = "Selecione uma anomalia no mapa para ver sua evolução.") {
     selectedCluster = null;
@@ -217,7 +292,7 @@ export function initThermalAnomaly(map, L, territory, imageControl) {
   function renderTimes(features) {
     const latest = data.metadata.latest_detection_utc;
     updated.textContent = latest ? `${formatDateTime(latest)} (${getTimeZone()})` : "Indisponível";
-    const stale = Date.now() - Date.parse(data.metadata.latest_scan_utc) > 40 * 60 * 1000;
+    const stale = isStale(data.metadata);
     status.classList.remove("error");
     const processed = formatDateTime(data.metadata.generated_utc);
     status.textContent = (!latest ? "Nenhuma detecção GOES-19 disponível. " :
@@ -324,16 +399,16 @@ export function initThermalAnomaly(map, L, territory, imageControl) {
     if (!visible || !data) return;
     layer.clearLayers();
     popupTimes = [];
-    const features = data.features.filter((feature) => territory.matchesSelection(feature.properties.areas));
+    const features = matchingFeatures(data);
     const mapFeatures = features.filter((feature) => visibleCategories.has(feature.properties.active ? "active" : "inactive"));
     if (selectedCluster !== null && !mapFeatures.some((feature) => feature.properties.cluster_id === selectedCluster)) {
       clearTrend("A anomalia selecionada não está no recorte. Selecione outro ponto.");
     }
-    total.textContent = formatNumber.format(features.filter((feature) => feature.properties.active).length);
+    total.textContent = formatNumber.format(activeCount(features));
     grouped.textContent = formatNumber.format(features.length);
-    if (data.history === undefined) countTrend.clear("Histórico horário indisponível; é necessário atualizar o processamento térmico.");
-    else if (!validHistory(data.history, data.metadata.window_end_utc)) countTrend.clear("Histórico horário indisponível: dados inválidos.");
-    else countTrend.setData(data.history, data.metadata.window_end_utc, (areas) => territory.matchesSelection(areas));
+    const historyError = getHistoryError(data);
+    if (historyError) countTrend.clear(historyError);
+    else countTrend.setData(data.history, data.metadata.window_end_utc, matchesSelection);
     for (const feature of mapFeatures.sort((a, b) => Number(a.properties.active) - Number(b.properties.active))) {
       const p = feature.properties;
       const { popup, info } = createPopup(feature);
@@ -368,38 +443,7 @@ export function initThermalAnomaly(map, L, territory, imageControl) {
     status.textContent = "Carregando anomalias térmicas…";
     status.classList.remove("error");
     try {
-      const response = await fetch("./data/live/anomalia_termica.geojson", { cache: "no-store", signal: current.signal });
-      if (!response.ok) throw new Error(`Dados indisponíveis (HTTP ${response.status}).`);
-      const next = await response.json();
-      if (next.type !== "FeatureCollection" || !Array.isArray(next.features) || !next.metadata ||
-          next.metadata.source !== "NOAA GOES-19 ABI-L2-FDCF" ||
-          next.metadata.window_minutes !== 72 * 60 ||
-          Number.isNaN(Date.parse(next.metadata.generated_utc)) ||
-          Number.isNaN(Date.parse(next.metadata.latest_scan_utc)) ||
-          Number.isNaN(Date.parse(next.metadata.window_end_utc)) ||
-          (next.metadata.latest_detection_utc !== null && Number.isNaN(Date.parse(next.metadata.latest_detection_utc))) ||
-          next.features.some((feature) => {
-            const p = feature.properties;
-            const coords = feature.geometry?.coordinates;
-            return feature.geometry?.type !== "Point" || !Array.isArray(coords) || coords.length !== 2 ||
-              !coords.every(Number.isFinite) || Math.abs(coords[0]) > 180 || Math.abs(coords[1]) > 90 ||
-              !p || p.satellite !== "GOES-19" || Number.isNaN(Date.parse(p.acq_datetime_utc)) ||
-              typeof p.active !== "boolean" ||
-              p.active !== (Math.floor(Date.parse(p.acq_datetime_utc) / 3600000) ===
-                Math.floor(Date.parse(next.metadata.window_end_utc) / 3600000)) ||
-              !Number.isSafeInteger(p.cluster_id) || p.cluster_id < 1 ||
-              !Number.isSafeInteger(p.cluster_count) || p.cluster_count < 1 ||
-              !Array.isArray(p.interval_frp) || !p.interval_frp.length || p.interval_frp.some((slot) =>
-                !/^\d{4}-\d{2}-\d{2}T\d{2}:[0-5]0:00Z$/.test(slot.interval_utc) ||
-                Number.isNaN(Date.parse(slot.interval_utc)) ||
-                (slot.frp_mean !== null && (!Number.isFinite(slot.frp_mean) || slot.frp_mean < 0)) ||
-                !Number.isSafeInteger(slot.frp_count) || slot.frp_count < 0 ||
-                !Number.isSafeInteger(slot.detection_count) || slot.detection_count < 1 ||
-                slot.frp_count > slot.detection_count || (slot.frp_count === 0) !== (slot.frp_mean === null)) ||
-              !p.areas || areaKinds.some((kind) => !Array.isArray(p.areas[kind]));
-          }) || (next.features.length && !next.metadata.latest_detection_utc)) {
-        throw new Error("Formato dos dados de anomalia térmica inválido.");
-      }
+      const next = await readData(current.signal);
       if (current !== request) return;
       data = next;
       if (selectedCluster !== null) clearTrend("Dados atualizados. Selecione uma anomalia para ver sua evolução.");
@@ -420,15 +464,16 @@ export function initThermalAnomaly(map, L, territory, imageControl) {
   territory.onSelectionChange(render);
   onTimeZoneChange(() => {
     if (!visible || !data) return;
-    const features = data.features.filter((feature) => territory.matchesSelection(feature.properties.areas));
+    const features = matchingFeatures(data);
     renderTimes(features);
     if (validHistory(data.history, data.metadata.window_end_utc)) {
-      countTrend.setData(data.history, data.metadata.window_end_utc, (areas) => territory.matchesSelection(areas));
+      countTrend.setData(data.history, data.metadata.window_end_utc, matchesSelection);
     }
     const selected = features.find((feature) => feature.properties.cluster_id === selectedCluster);
     if (selected) showTrend(selected);
   });
   return {
+    getReportData,
     setVisibleCategories(categories) {
       visibleCategories = new Set(categories);
       render();

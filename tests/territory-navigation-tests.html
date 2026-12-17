@@ -50,10 +50,10 @@
   <section id="thermal-trend-section" hidden><button id="thermal-trend-back">Voltar</button><p id="thermal-trend-status"></p><div id="thermal-trend-content" hidden><div class="trend-visual" style="width: 320px"><canvas id="thermal-trend-chart"></canvas><div class="thermal-trend-dates"><span id="thermal-trend-start-date"></span><span id="thermal-trend-end-date"></span></div></div><p id="thermal-chart-error" hidden></p><div id="thermal-trend-values"></div></div></section>
   <p id="thermal-status"></p><span id="thermal-total"></span><span id="thermal-grouped"></span><span id="thermal-updated"></span>
   <script type="module">
-    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, drawTerritoryMask, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=75";
+    import { initOperationalFires, calcularVariacaoMensal, corVariacaoMensal, drawTerritoryMask, fireKernelColor, formatTerritoryPercent } from "../assets/js/operational-fires.js?v=80";
     import { fireAgeBand, fireDisplayAgeBand, FIRE_AGE_BANDS, FIRE_DISPLAY_AGE_BANDS } from "../assets/js/fire-age.js?v=4";
-    import { calcularVariacao24h, calcularVariacaoJanela, calcularSerieMediaMovel } from "../assets/js/fire-trend.js?v=14";
-    import { initThermalAnomaly, thermalInactiveOpacity, thermalSeries } from "../assets/js/thermal-anomaly.js?v=33";
+    import { calcularVariacao24h, calcularVariacaoJanela, calcularSerieMediaMovel } from "../assets/js/fire-trend.js?v=15";
+    import { initThermalAnomaly, thermalInactiveOpacity, thermalSeries } from "../assets/js/thermal-anomaly.js?v=35";
     import { thermalCountSeries, thermalCountAnalysis } from "../assets/js/thermal-count-trend.js?v=6";
     import { formatDateTime, setTimeZone, wallTimeToInstant } from "../assets/js/time-zone.js";
     setTimeZone("UTC");
@@ -608,6 +608,10 @@
       selectSatellite("NOAA-21");
       assert(total() === "2" && currentMonthly() === "2" && currentTrend() === 2,
         "O filtro operacional NOAA-21 não deve alterar as comparações de referência NOAA-20.");
+      const report = await controller.getReportData();
+      assert(report.total === 2 && report.sensors.length === 1 && report.sensors[0].name === "NOAA-21" &&
+        report.monthly.rows[0].value === 2 && report.trend.days.at(-1).value === currentTrend(),
+      "O relatório deve manter o filtro operacional e as mesmas séries comparativas do painel.");
       selectSatellite("ambos");
       const previousBands = periodCounts.bands;
       periodCounts.bands = previousBands.map(({ window }, index) => ({

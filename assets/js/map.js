@@ -1,14 +1,15 @@
 import { DISTRIBUTION_LEGEND, hexAt, hexCenter, hexVertices } from "./grid.js?v=6";
 import { prioritizeHexClicks } from "./anomaly-interaction.js";
-import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=77";
-import { initThermalAnomaly, THERMAL_LEGEND_COLORS } from "./thermal-anomaly.js?v=34";
+import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=80";
+import { initThermalAnomaly, THERMAL_LEGEND_COLORS } from "./thermal-anomaly.js?v=35";
 import { initTimeZone } from "./time-zone.js";
 import { initLayersManager } from "./layers-manager.js?v=61";
 import { SOUTH_AMERICA_BOUNDS } from "./wind-layer.js?v=6";
 import { initLocationControl } from "./location-control.js?v=1";
-import { initGeoPdfExport, renderCanvasForExport } from "./geopdf.js?v=8";
-import { initPriorityAreas, PRIORITY_PERIMETER, PRIORITY_SYMBOL_RADIUS_METERS } from "./priority-areas.js?v=19";
-import { initCamsAirQuality } from "./cams-air-quality.js?v=33";
+import { initGeoPdfExport, renderCanvasForExport } from "./geopdf.js?v=12";
+import { initTerritorialReport } from "./territorial-report.js?v=6";
+import { initPriorityAreas, PRIORITY_PERIMETER, PRIORITY_SYMBOL_RADIUS_METERS } from "./priority-areas.js?v=22";
+import { initCamsAirQuality } from "./cams-air-quality.js?v=35";
 import { renderMapLegend } from "./map-legend.js?v=2";
 import { dailyBackground } from "./card-sparkline.js";
 
@@ -430,6 +431,11 @@ function init() {
     if (layersMobile.matches && mobileLayersOpen) finishMobileTransition(false);
   });
   const airQuality = initCamsAirQuality(map, L);
+  initTerritorialReport(map, $("export-territorial-report"), $("territorial-report-status"), {
+    getSelection: fires.getTerritorySelection,
+    fires: fires.getReportData, thermal: thermal.getReportData, anomaly: getAnomalyReport,
+    priority: priority.getReportData, air: airQuality.getReportData,
+  });
   const mapArea = document.querySelector(".map-area");
   let scrollFrame;
   const updateMapHeight = () => {
@@ -892,27 +898,37 @@ function init() {
     return button;
   }
 
-  function activeAnomalyTerritoryRecords() {
+  function anomalySummary(cellsData, territoriesData, cellsById) {
     const selection = fires.getTerritorySelection();
     const ids = selection.kind === "amazonia" ? ["amazonia_legal"] :
       selection.ids.map((id) => `${selection.kind}:${id}`);
-    const territories = ids.map((id) => anomalyTerritoriesData.territorios.find((item) => item.id === id));
+    const territories = ids.map((id) => territoriesData.territorios.find((item) => item.id === id));
     if (!ids.length || territories.some((territory) => !territory)) {
       throw new Error("O recorte territorial selecionado não está no produto publicado.");
     }
-    return { selection, ids, territories };
-  }
-
-  function anomalyCellOrder(ids) {
-    return [...ids].sort((firstId, secondId) => {
-      const first = anomalyCellsById.get(firstId);
-      const second = anomalyCellsById.get(secondId);
+    const anomalyIds = new Set(territories.flatMap((item) => item.celulas_em_anomalia));
+    const orderedIds = [...anomalyIds].sort((firstId, secondId) => {
+      const first = cellsById.get(firstId);
+      const second = cellsById.get(secondId);
       const difference = (second.atual - second.limite) - (first.atual - first.limite);
       if (difference) return difference;
       const [firstQ, firstR] = firstId.split("_").map(Number);
       const [secondQ, secondR] = secondId.split("_").map(Number);
       return firstQ - secondQ || firstR - secondR;
     });
+    const recordCount = orderedIds.filter((id) => cellsById.get(id).veredito === "atipico_recorde").length;
+    const analyzed = territories.reduce((sum, item) => sum + item.analisados, 0);
+    const areas = Array.isArray(cellsData.areas)
+      ? cellsData.areas.filter((area) => area.celulas.some(([q, r]) => anomalyIds.has(`${q}_${r}`)))
+      : null;
+    const areaCount = areas ? areas.length : territories.length === 1 ? territories[0].areas : null;
+    const whereKind = selection.kind === "amazonia" ? "ESTADOS" :
+      selection.kind === "estados" ? "MUNICÍPIOS" : "HEXÁGONOS";
+    const whereItems = whereKind === "HEXÁGONOS" ? orderedIds.map((id) => cellsById.get(id)) :
+      territoriesData.territorios.filter((item) => item.anomalias > 0 && ids.includes(item.pai) &&
+        item.tipo === (whereKind === "ESTADOS" ? "estados" : "municipios"))
+        .sort((a, b) => b.anomalias - a.anomalias || a.nome.localeCompare(b.nome, "pt-BR"));
+    return { selection, territories, orderedIds, recordCount, analyzed, areas, areaCount, whereKind, whereItems };
   }
 
   function openAnomalyHexagon(id) {
@@ -1024,16 +1040,8 @@ function init() {
       return;
     }
     try {
-      const { selection, ids, territories } = activeAnomalyTerritoryRecords();
-      const anomalyIds = new Set(territories.flatMap((item) => item.celulas_em_anomalia));
-      const orderedIds = anomalyCellOrder(anomalyIds);
-      const recordCount = orderedIds.filter((id) =>
-        anomalyCellsById.get(id).veredito === "atipico_recorde").length;
-      const analyzed = territories.reduce((sum, item) => sum + item.analisados, 0);
-      const areas = Array.isArray(anomalyCellsData.areas)
-        ? anomalyCellsData.areas.filter((area) => area.celulas.some(([q, r]) => anomalyIds.has(`${q}_${r}`)))
-        : null;
-      const areaCount = areas ? areas.length : territories.length === 1 ? territories[0].areas : null;
+      const { selection, territories, orderedIds, recordCount, analyzed, areas, areaCount, whereKind, whereItems } =
+        anomalySummary(anomalyCellsData, anomalyTerritoriesData, anomalyCellsById);
       const name = selection.kind === "amazonia" ? "Amazônia Legal" :
         territories.length === 1 ? territories[0].nome : selection.name;
       $("anomaly-territory-name").textContent = name;
@@ -1052,24 +1060,8 @@ function init() {
       whereExtra.replaceChildren();
       const whereMore = $("anomaly-where-more");
       const whereStatus = $("anomaly-where-status");
-      let whereItems;
-      let whereKind;
-      if (selection.kind === "amazonia") {
-        whereKind = "ESTADOS";
-        whereItems = anomalyTerritoriesData.territorios.filter((item) =>
-          item.tipo === "estados" && item.pai === "amazonia_legal");
-      } else if (selection.kind === "estados") {
-        whereKind = "MUNICÍPIOS";
-        whereItems = anomalyTerritoriesData.territorios.filter((item) =>
-          item.tipo === "municipios" && ids.includes(item.pai));
-      } else {
-        whereKind = "HEXÁGONOS";
-        whereItems = orderedIds.map((id) => anomalyCellsById.get(id));
-      }
       $("anomaly-where-kind").textContent = whereKind;
       if (selection.kind === "amazonia" || selection.kind === "estados") {
-        whereItems = whereItems.filter((item) => item.anomalias > 0)
-          .sort((a, b) => b.anomalias - a.anomalias || a.nome.localeCompare(b.nome, "pt-BR"));
         whereStatus.textContent = whereItems.length
           ? `${number.format(whereItems.length)} ${whereItems.length === 1 ? (whereKind === "ESTADOS" ? "estado" : "município") : whereKind.toLowerCase()} com células em anomalia.`
           : `Nenhum ${whereKind === "ESTADOS" ? "estado" : "município"} com células em anomalia neste recorte.`;
@@ -1161,21 +1153,51 @@ function init() {
     }
   }
 
+  async function readAnomalyProducts(days, signal) {
+    const [cellsData, territoriesData] = await Promise.all(["celulas", "territorios"].map(async (product) => {
+      const response = await fetch(`./data/live/anomalia_${product}_${localMode}_${days}d.json`, {
+        cache: "no-store", signal,
+      });
+      if (!response.ok) throw new Error(`Produtos territoriais indisponíveis (HTTP ${response.status}).`);
+      return response.json();
+    }));
+    const cellsById = validateAnomalyProducts(cellsData, territoriesData, days, localMode);
+    return { cellsData, territoriesData, cellsById };
+  }
+
+  async function getAnomalyReport() {
+    const days = Number(buttons.find((button) => button.getAttribute("aria-pressed") === "true").dataset.days);
+    const { cellsData, territoriesData, cellsById } = anomalyCellsData?.janela_dias === days
+      ? { cellsData: anomalyCellsData, territoriesData: anomalyTerritoriesData, cellsById: anomalyCellsById }
+      : await readAnomalyProducts(days);
+    const period = `${formatDate(cellsData.periodo_inicio)} a ${formatDate(cellsData.periodo_fim)}`;
+    if (cellsData.estado !== "disponivel") return { period, days, error: anomalyUnavailableMessage(cellsData) };
+    const summary = anomalySummary(cellsData, territoriesData, cellsById);
+    summary.major = summary.orderedIds.slice(0, 5).map((id) => cellsById.get(id));
+    const territoryById = new Map(territoriesData.territorios.map((item) => [item.id, item]));
+    const cellPlaces = (item) => item.territorios.filter((entry) => entry.id.startsWith("municipios:"))
+      .sort((first, second) => second.focos_dentro - first.focos_dentro)
+      .flatMap((entry) => {
+        const territory = territoryById.get(entry.id);
+        return territory ? [{ name: territory.nome, state: territory.pai?.split(":")[1] || null, count: entry.focos_dentro }] : [];
+      });
+    summary.places = Object.fromEntries(summary.orderedIds.slice(0, 12).map((id) => [id, cellPlaces(cellsById.get(id))]));
+    const cell = cellsById.get(selectedAnomalyCellId);
+    if (!cell) return { period, days, ...summary };
+    const detail = { cell, places: cellPlaces(cell), years: [...cellsData.anos, Number(cellsData.periodo_fim.slice(0, 4))] };
+    try {
+      const series = await getAnomalySeries(days);
+      detail.points = anomalySeriesPoints(series, cell.id, cellsData, cell);
+      detail.dates = series.datas;
+    } catch (error) {
+      detail.error = `Série diária indisponível: ${error.message}`;
+    }
+    return { period, days, ...summary, detail };
+  }
+
   async function loadAnomalyProducts(days, request) {
     try {
-      const base = `./data/live/anomalia_`;
-      const [cellsResponse, territoriesResponse] = await Promise.all([
-        fetch(`${base}celulas_${localMode}_${days}d.json`, { cache: "no-store", signal: request.signal }),
-        fetch(`${base}territorios_${localMode}_${days}d.json`, { cache: "no-store", signal: request.signal }),
-      ]);
-      if (!cellsResponse.ok || !territoriesResponse.ok) {
-        const failed = !cellsResponse.ok ? cellsResponse : territoriesResponse;
-        throw new Error(`Produtos territoriais indisponíveis (HTTP ${failed.status}).`);
-      }
-      const [cellsData, territoriesData] = await Promise.all([
-        cellsResponse.json(), territoriesResponse.json(),
-      ]);
-      const cellsById = validateAnomalyProducts(cellsData, territoriesData, days, localMode);
+      const { cellsData, territoriesData, cellsById } = await readAnomalyProducts(days, request.signal);
       if (request !== activeRequest) return;
       anomalyCellsData = cellsData;
       anomalyTerritoriesData = territoriesData;

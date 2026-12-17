@@ -1,5 +1,5 @@
 import { dailyBackground } from "./card-sparkline.js";
-import { renderCanvasForExport } from "./geopdf.js?v=8";
+import { renderCanvasForExport } from "./geopdf.js?v=12";
 
 const $ = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
@@ -82,6 +82,27 @@ function validate(data) {
       throw new Error("Classificação ou variação inconsistente com as contagens.");
     }
   }
+}
+
+async function readData() {
+  const response = await fetch(source, { cache: "no-store" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const result = await response.json();
+  validate(result);
+  return result;
+}
+
+function isStale(metadata) {
+  return Date.now() - Date.parse(metadata.fim_utc_exclusivo) > 2 * 86400000;
+}
+
+function areaTotal(properties) {
+  return properties.serie_diaria.reduce((sum, day) => sum + day.contagem, 0);
+}
+
+function areaHectares(properties) {
+  const area = properties.area_envoltorio_ha_epsg5880;
+  return Number.isFinite(area) && area > 0 ? area : null;
 }
 
 export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
@@ -174,6 +195,34 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
   });
   const pointsLayer = new PointsLayer();
 
+  function matchingFeatures(dataset) {
+    return dataset.features.filter((feature) => territory.matchesPrioritySelection(feature.properties));
+  }
+
+  async function getReportData() {
+    const dataset = data ?? await readData();
+    const { metadata } = dataset;
+    return {
+      start: metadata.inicio_utc_inclusivo,
+      end: metadata.fim_utc_exclusivo,
+      stale: isStale(metadata),
+      areas: matchingFeatures(dataset).map(({ properties: p }) => ({
+        id: p.id_ensaio,
+        hectares: areaHectares(p),
+        total: areaTotal(p),
+        trend: labels[p.atividade_observada.classificacao],
+        trendKind: p.atividade_observada.classificacao,
+        previous: p.atividade_observada.tres_dias_anteriores,
+        latest: p.atividade_observada.ultimos_tres_dias,
+        change: p.atividade_observada.variacao_percentual,
+        municipalities: territory.territoryNames?.("municipios", p.areas.municipios) ?? [],
+        daily: p.serie_diaria.map((day) => day.contagem),
+        dates: p.serie_diaria.map((day) => day.data_utc),
+        selected: p.id_ensaio === selectedId,
+      })),
+    };
+  }
+
   function syncLayer() {
     if (visible && categoryVisible) {
       if (!map.hasLayer(layer)) layer.addTo(map);
@@ -217,7 +266,7 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
             for (const area of currentData.features) {
               const entry = result.areas[area.properties.id_ensaio];
               const points = entry?.pontos;
-              const count = area.properties.serie_diaria.reduce((sum, day) => sum + day.contagem, 0);
+              const count = areaTotal(area.properties);
               const latest = Date.parse(entry?.mais_recente_utc);
               if (!Array.isArray(points) || points.length !== count || points.some((point) =>
                 !Array.isArray(point) || point.length !== 3 ||
@@ -412,7 +461,7 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
 
   function updateFilter() {
     if (!visible || !territory.isPriorityMode() || !data) return;
-    const features = data.features.filter((feature) => territory.matchesPrioritySelection(feature.properties));
+    const features = matchingFeatures(data);
     const ids = new Set(features.map((feature) => feature.properties.id_ensaio));
     if (selectedId !== null && !ids.has(selectedId)) clearSelection();
     const key = JSON.stringify([...ids]);
@@ -455,20 +504,17 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
     $("priority-status").classList.remove("error");
     $("priority-status").textContent = "Carregando áreas prioritárias…";
     try {
-      const response = await fetch(source, { cache: "no-store" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const result = await response.json();
-      validate(result);
+      const result = await readData();
       if (currentRequest !== request) return;
       data = result;
       const start = dateLabel(result.metadata.inicio_utc_inclusivo.slice(0, 10));
       const end = dateLabel(new Date(Date.parse(result.metadata.fim_utc_exclusivo) - 86400000).toISOString().slice(0, 10));
-      const stale = Date.now() - Date.parse(result.metadata.fim_utc_exclusivo) > 2 * 86400000;
+      const stale = isStale(result.metadata);
       $("priority-status").textContent = `Atualização automática: ${start} a ${end} UTC. ${stale ? "Dados desatualizados; verifique a atualização. " : ""}Registros provisórios; cobertura não garantida.`;
       const list = $("priority-list");
       for (const [index, feature] of data.features.entries()) {
         const id = feature.properties.id_ensaio;
-        const total = feature.properties.serie_diaria.reduce((sum, day) => sum + day.contagem, 0);
+        const total = areaTotal(feature.properties);
         const item = document.createElement("div");
         item.className = "priority-area-item";
         item.dataset.trend = feature.properties.atividade_observada.classificacao;
@@ -484,11 +530,11 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
         name.textContent = `Área ${id}`;
         const location = document.createElement("span");
         location.className = "priority-area-location";
-        const area = feature.properties.area_envoltorio_ha_epsg5880;
-        const areaLabel = Number.isFinite(area) && area > 0
+        const area = areaHectares(feature.properties);
+        const areaLabel = area !== null
           ? `Envoltório: ${number.format(area)} ha`
           : "Área do envoltório indisponível";
-        location.textContent = Number.isFinite(area) && area > 0 ? `${number.format(area)} ha` : areaLabel;
+        location.textContent = area !== null ? `${number.format(area)} ha` : areaLabel;
         const count = document.createElement("strong");
         count.className = "priority-area-count";
         count.textContent = number.format(total);
@@ -545,6 +591,7 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
 
   territory.onSelectionChange(updateFilter);
   return {
+    getReportData,
     setVisible(value) {
       visible = value;
       if (visible && !data) load();

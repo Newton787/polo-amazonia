@@ -176,6 +176,28 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   data selecionada para o centro e o aviso sobre a cobertura. O PDF é um retrato estático, não atualiza os dados e não
   preserva camadas separadas; consulte a precisão do GPS no leitor em campo.
   A exportação informa erros de carregamento ou captura em vez de omitir imagens.
+- O relatório territorial usa o modelo A4 com cabeçalho vermelho, texto
+  selecionável e gráficos vetoriais. Mantenha cada gráfico com sua legenda e
+  interpretação na mesma página, inclusive os 12 meses da série anual. O mapa
+  ampliado da capa usa 300 DPI no desktop e 120 DPI no celular (até 800 px).
+- Use os mesmos filtros e cálculos do painel, sem mudar a visualização nem
+  exigir que o usuário abra cada análise. Distinga dados indisponíveis de
+  contagens zeradas e sinalize períodos parciais e produtos desatualizados.
+  Na Amazônia Legal, compare estados; no estado, municípios. Para município,
+  UC ou TI individual, omita o ranking do território contra si mesmo e distinga
+  as detecções na célula inteira das que ficam dentro do limite selecionado.
+- Cores semânticas dos gráficos do relatório (`report-layout.js`): vermelho
+  `BAR` (`#db4144`) para contagens atuais; tinta `INK` (`#182738`) para média
+  móvel e limites, com limites tracejados; cinza `REFERENCE` (`#7b8a9a`) para
+  médias históricas e anos anteriores; roxo tracejado (`#80569f`) para mediana;
+  azul-petróleo tracejado (`#20718a`) para tendência. Barras parciais são brancas
+  com contorno e hachura em `BAR`, e aparecem como “Parcial” na legenda.
+  Escalas de contagem usam marcas inteiras a partir de zero. Em qualidade do ar,
+  as barras usam as cores das categorias de PM2,5 com contorno mais escuro e a
+  referência da OMS de 15 µg/m³ como linha tracejada.
+- A legenda do mapa no relatório é capturada com 640 px, textos de pelo menos
+  10 px e escala mínima 2. Os textos do PDF usam pelo menos 8 pt; apenas nomes
+  longos podem ser reduzidos para caber no espaço disponível.
 - A navegação territorial apresenta um botão “+” vermelho na mesma linha do
   caminho. O botão permanece acessível quando o caminho rola.
 - Na seleção territorial, o contorno permanece destacado e uma máscara vermelha

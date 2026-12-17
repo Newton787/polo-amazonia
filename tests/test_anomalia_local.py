@@ -23,7 +23,7 @@ from scripts.distribuicao_focos import cell_polygon, centers, coarse_cell
 from scripts.etl_fishnet_anomalia import CsvInput, hex_coordinates, resolve_csv_columns
 from scripts.fishnet_temporal import import_inputs, open_database
 from scripts.produtos_anomalia_local import (
-    SourceMismatchError, build_daily_series, build_products, export_products,
+    SourceMismatchError, attach_areas, build_daily_series, build_products, export_products,
     verify_original_counts,
 )
 
@@ -401,6 +401,25 @@ def test_area_persistence_counts_cells_in_each_larger_window():
     }
     add_persistence(products)
     assert area["persistencia"] == {"3": 2, "7": None}
+
+
+def test_product_export_attaches_cell_groups_with_persistence_per_mode():
+    def cell(q, verdict="atipico"):
+        return {"q": q, "r": 0, "veredito": verdict, "atual": 10, "mediana": 1}
+
+    analyses = {
+        ("completo", 1): {"estado": "disponivel", "celulas": [cell(0), cell(1), cell(2), cell(5)]},
+        ("completo", 3): {"estado": "disponivel", "celulas": [cell(0), cell(1), cell(2, "normal")]},
+        ("parcial", 1): {"estado": "aguardando_passagens", "celulas": []},
+        ("parcial", 3): {"estado": "disponivel", "celulas": [cell(0), cell(1), cell(2)]},
+    }
+    attach_areas(analyses)
+    [area] = analyses[("completo", 1)]["areas"]
+    assert sorted(area["celulas"]) == [[0, 0], [1, 0], [2, 0]] and area["atual"] == 30 and area["excesso"] == 27
+    assert area["persistencia"] == {"3": 2}
+    assert analyses[("completo", 3)]["areas"] == []
+    assert analyses[("parcial", 1)]["areas"] == []
+    assert analyses[("parcial", 3)]["areas"][0]["persistencia"] == {}
 
 
 def test_area_includes_intersecting_municipalities():

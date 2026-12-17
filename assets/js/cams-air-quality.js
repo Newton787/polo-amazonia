@@ -2,7 +2,7 @@ import { renderMapLegend } from "./map-legend.js?v=1";
 
 const $ = (id) => document.getElementById(id);
 
-const PM25_CATEGORIES = [
+export const PM25_CATEGORIES = [
   { key: "bom", label: "Bom", max: 25, range: "0–<25", color: "#4ade80" },
   { key: "moderado", label: "Moderado", max: 50, range: "25–<50", color: "#facc15" },
   { key: "ruim", label: "Ruim", max: 75, range: "50–<75", color: "#fb923c" },
@@ -117,10 +117,14 @@ export function initCamsAirQuality(map, L) {
     return Boolean(adjustmentId(pm25));
   }
 
-  function updateAdjustmentNotice() {
-    const text = adjustedPm25()
+  function adjustmentNotice(adjusted) {
+    return adjusted
       ? "PM2,5 CAMS ajustado globalmente ao PurpleAir; aplicação horária e previsão extrapolam a calibração diária."
       : "PM2,5 CAMS sem ajuste aos sensores.";
+  }
+
+  function updateAdjustmentNotice() {
+    const text = adjustmentNotice(adjustedPm25());
     $("air-adjustment-status").textContent = text;
     if (activeHourlyPopup) activeHourlyPopup.content.querySelector(".cams-popup-adjustment").textContent = text;
   }
@@ -208,7 +212,7 @@ export function initCamsAirQuality(map, L) {
       .replaceAll('"', "&quot;");
   }
 
-  function dailyHistory(cell) {
+  function dailySeries(cell) {
     const days = pm25.days;
     const latest = days[days.length - 1];
     const byDate = new Map(days.map((day) => [day.date, day.values?.[cell.index]]));
@@ -217,9 +221,14 @@ export function initCamsAirQuality(map, L) {
       date.setUTCDate(date.getUTCDate() - 14 + offset);
       return date.toISOString().slice(0, 10);
     });
+    const sevenDays = dates.slice(-7).map((date) => ({ date, value: byDate.get(date) }));
+    return { dates, byDate, sevenDays };
+  }
+
+  function dailyHistory(cell) {
+    const { dates, byDate, sevenDays } = dailySeries(cell);
     const validValue = (value) => Number.isFinite(value) && value >= 0;
     const format = (value) => value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    const sevenDays = dates.slice(-7).map((date) => ({ date, value: byDate.get(date) }));
     const now = new Date();
     const today = manausDate(now);
     const instantTime = instant ? new Date(instant.time_utc) : null;
@@ -300,7 +309,7 @@ export function initCamsAirQuality(map, L) {
     return container.firstElementChild;
   }
 
-  function showLocationDetail(latitude, longitude, cell, state, municipality) {
+  function dailyReading(latitude, longitude, cell) {
     const days = Array.isArray(pm25?.days) ? pm25.days : [];
     const latest = days[days.length - 1];
     const latestValue = latest?.values?.[cell.index];
@@ -314,15 +323,20 @@ export function initCamsAirQuality(map, L) {
     const change = difference === null ? "Variação em relação ao dia anterior indisponível"
       : `${difference > 0 ? "+" : ""}${format(difference)} µg/m³ em relação ao dia anterior`;
     const reference = valid(latestValue) ? `${format(latestValue / 15)}× referência OMS de 24h (15 µg/m³)` : "Comparação com referência OMS indisponível";
+    const coordinates = `${latitude.toFixed(4)}°, ${longitude.toFixed(4)}° · Centro da célula: ${index.grid.latitudes[cell.row].toFixed(1)}°, ${index.grid.longitudes[cell.col].toFixed(1)}°`;
+    return { days, latest, latestValue, coordinates, comparison: `${change} · ${reference}` };
+  }
+
+  function showLocationDetail(latitude, longitude, cell, state, municipality) {
+    const { days, latest, latestValue, coordinates, comparison } = dailyReading(latitude, longitude, cell);
     $("air-location-status").textContent = "";
     $("air-location-detail").hidden = false;
     $("air-location-name").textContent = `${municipality} · ${state}`;
-    $("air-location-coordinates").textContent =
-      `Clique: ${latitude.toFixed(4)}°, ${longitude.toFixed(4)}° · Centro da célula: ${index.grid.latitudes[cell.row].toFixed(1)}°, ${index.grid.longitudes[cell.col].toFixed(1)}°`;
+    $("air-location-coordinates").textContent = `Clique: ${coordinates}`;
     $("air-location-value").textContent = Number.isFinite(latestValue) && latestValue >= 0
       ? `${latest.date}: ${latestValue.toFixed(1)} µg/m³ · ${classifyPm25(latestValue)}`
       : `${latest?.date || "Último dia"}: valor indisponível`;
-    $("air-location-comparison").textContent = `${change} · ${reference}`;
+    $("air-location-comparison").textContent = comparison;
     $("air-location-history").innerHTML = dailyHistory(cell);
 
     const table = $("air-location-values");
@@ -1046,17 +1060,48 @@ export function initCamsAirQuality(map, L) {
     }
   }
 
+  async function readIndex() {
+    const response = await fetch("./data/cams_analises/indice.json", { cache: "no-store" });
+    if (!response.ok) throw new Error(`Índice CAMS indisponível (${response.status}).`);
+    return response.json();
+  }
+
+  async function getReportData() {
+    if (loadPromise) await loadPromise;
+    const source = loaded ? index : await readIndex();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(source.last_complete_day) || !source.products?.pm25) {
+      throw new Error("Índice CAMS sem referência diária válida.");
+    }
+    const info = {
+      date: source.last_complete_day,
+      adjustment: adjustmentNotice(Boolean(source.pm25_adjustment?.id)),
+    };
+    if (visible && loaded && product === "pm25" && lastSelection) {
+      const [latitude, longitude, cell, state, municipality] = lastSelection;
+      const { coordinates, comparison } = dailyReading(latitude, longitude, cell);
+      info.location = {
+        name: `${municipality} · ${state}`,
+        coordinates: `Coordenadas: ${coordinates}`,
+        comparison,
+        days: dailySeries(cell).sevenDays.map(({ date, value }) => {
+          const category = pm25Category(value);
+          return { date, value: category ? value : null, category };
+        }),
+      };
+    }
+    return info;
+  }
+
   async function load() {
     $("air-status").textContent = "Carregando análises CAMS…";
     $("air-status").classList.remove("error");
     try {
-      const [indexResponse, statesResponse, municipalitiesResponse] = await Promise.all([
-        fetch("./data/cams_analises/indice.json", { cache: "no-store" }),
+      const [nextIndex, statesResponse, municipalitiesResponse] = await Promise.all([
+        readIndex(),
         fetch("./data/live/limites_estados.geojson", { cache: "no-store" }),
         fetch("./data/live/limites_municipios.geojson", { cache: "no-store" }),
       ]);
-      if (!indexResponse.ok) throw new Error(`Índice CAMS indisponível (${indexResponse.status}).`);
-      index = await indexResponse.json();
+      index = nextIndex;
       if (statesResponse.ok) {
         const statesPayload = await statesResponse.json();
         stateFeatures = Array.isArray(statesPayload.features)
@@ -1276,6 +1321,7 @@ export function initCamsAirQuality(map, L) {
   }
 
   return {
+    getReportData,
     setVisible(value) {
       const next = Boolean(value);
       if (visible === next) return;
