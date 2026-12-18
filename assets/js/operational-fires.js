@@ -1,7 +1,7 @@
 import { fireAgeBand, fireDisplayAgeBand, FIRE_AGE_BANDS, FIRE_DISPLAY_AGE_BANDS } from "./fire-age.js?v=4";
 import { initEvolucaoFocos } from "./fire-trend.js?v=15";
 import { formatDateTime, getTimeZone, onTimeZoneChange } from "./time-zone.js";
-import { renderMapLegend } from "./map-legend.js?v=1";
+import { renderMapLegend } from "./map-legend.js?v=3";
 import { renderCanvasForExport } from "./geopdf.js?v=12";
 
 export const AMAZONIA_BOUNDS = [[-18.5, -74.5], [6.5, -43.0]];
@@ -148,6 +148,7 @@ export function initOperationalFires(map, L) {
     description: "Aro ilustrativo; não representa área queimada. Idade em relação à última atualização disponível. Filtre as faixas em Camadas ativas.",
     classes: FIRE_DISPLAY_AGE_BANDS.map((band, index) => ({
       label: index === 0 ? "<6h" : band.symbol, fullLabel: band.label, color: band.color, kind: "ring",
+      control: { mode: "fires-display", category: String(band.maxHours) },
     })),
   });
   const rampStops = kernelColors.map(([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, ${a / 255})`);
@@ -215,6 +216,7 @@ export function initOperationalFires(map, L) {
   let satellite = "ambos";
   const selectedBands = new Set(FIRE_AGE_BANDS.slice(0, 4).map((band) => band.key));
   let visibleBands = new Set(FIRE_AGE_BANDS.map((band) => band.key));
+  const visibleDisplayBands = new Set(FIRE_DISPLAY_AGE_BANDS.map((band) => String(band.maxHours)));
   let request;
   let states;
   let municipalities;
@@ -422,6 +424,7 @@ export function initOperationalFires(map, L) {
       for (const entry of selectedEntries) {
         if (!visibleBands.has(entry.band)) continue;
         if (visualization === "age") {
+          if (!visibleDisplayBands.has(String(entry.displayBand.maxHours))) continue;
           if (entry.lat < bounds.getSouth() - fireAgeRadiusDegrees || entry.lat > bounds.getNorth() + fireAgeRadiusDegrees ||
               entry.lon < bounds.getWest() - fireAgeRadiusDegrees || entry.lon > bounds.getEast() + fireAgeRadiusDegrees) continue;
           const point = this.map.latLngToContainerPoint([entry.lat, entry.lon]);
@@ -2238,6 +2241,11 @@ export function initOperationalFires(map, L) {
     },
     setVisibleBands(bands) {
       visibleBands = new Set(bands);
+      if (map.hasLayer(fireLayer)) fireLayer.schedule();
+    },
+    setVisibleDisplayBands(bands) {
+      visibleDisplayBands.clear();
+      for (const band of bands) visibleDisplayBands.add(String(band));
       if (map.hasLayer(fireLayer)) fireLayer.schedule();
     },
     setVisible(value) {

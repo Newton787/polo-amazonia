@@ -1,16 +1,16 @@
 import { DISTRIBUTION_LEGEND, hexAt, hexCenter, hexVertices } from "./grid.js?v=6";
 import { prioritizeHexClicks } from "./anomaly-interaction.js";
-import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=80";
+import { AMAZONIA_BOUNDS, initOperationalFires } from "./operational-fires.js?v=81";
 import { initThermalAnomaly, THERMAL_LEGEND_COLORS } from "./thermal-anomaly.js?v=35";
 import { initTimeZone } from "./time-zone.js";
-import { initLayersManager } from "./layers-manager.js?v=61";
+import { initLayersManager } from "./layers-manager.js?v=62";
 import { SOUTH_AMERICA_BOUNDS } from "./wind-layer.js?v=6";
 import { initLocationControl } from "./location-control.js?v=1";
 import { initGeoPdfExport, renderCanvasForExport } from "./geopdf.js?v=12";
 import { initTerritorialReport } from "./territorial-report.js?v=6";
-import { initPriorityAreas, PRIORITY_PERIMETER, PRIORITY_SYMBOL_RADIUS_METERS } from "./priority-areas.js?v=22";
-import { initCamsAirQuality } from "./cams-air-quality.js?v=35";
-import { renderMapLegend } from "./map-legend.js?v=2";
+import { initPriorityAreas, PRIORITY_PERIMETER, PRIORITY_SYMBOL_RADIUS_METERS } from "./priority-areas.js?v=23";
+import { initCamsAirQuality } from "./cams-air-quality.js?v=36";
+import { renderMapLegend } from "./map-legend.js?v=3";
 import { dailyBackground } from "./card-sparkline.js";
 
 const $ = (id) => document.getElementById(id);
@@ -468,7 +468,9 @@ function init() {
   renderMapLegend($("anomaly-map-legend"), {
     title: "COMPARAÇÃO LOCAL", subtitle: `Células de ${cellSide * 2 / 1000} km`,
     description: "Ausência de cor não indica ausência de fogo. Resultado exploratório, não mede área queimada.",
-    classes: DISTRIBUTION_LEGEND.map(({ color, label }) => ({ color, label })),
+    classes: DISTRIBUTION_LEGEND.map(({ color, label }) => ({
+      color, label, control: { mode: "anomaly", category: color },
+    })),
   });
   renderMapLegend($("thermal-map-legend"), {
     title: "ANOMALIA TÉRMICA", subtitle: "GOES-19",
@@ -476,9 +478,12 @@ function init() {
     warning: { short: "Não representa focos individuais", full: "Indica áreas com temperatura de superfície elevada, NÃO focos de calor/queimadas individuais." },
     classes: [
       { color: THERMAL_LEGEND_COLORS.active, label: "Ativa", secondary: "Na hora mais recente", kind: "dot",
-        fullLabel: "Ativa na hora mais recente", symbolColor: THERMAL_LEGEND_COLORS.active, symbolBorder: `1px solid ${THERMAL_LEGEND_COLORS.outline}` },
+        fullLabel: "Ativa na hora mais recente", symbolColor: THERMAL_LEGEND_COLORS.active,
+        symbolBorder: `1px solid ${THERMAL_LEGEND_COLORS.outline}`,
+        control: { mode: "thermal", category: "active" } },
       { color: THERMAL_LEGEND_COLORS.inactive, label: "Sem detecção na hora mais recente", secondary: "Transparência conforme a idade",
-        kind: "opacity-dots", symbolColor: THERMAL_LEGEND_COLORS.inactive },
+        kind: "opacity-dots", symbolColor: THERMAL_LEGEND_COLORS.inactive,
+        control: { mode: "thermal", category: "inactive" } },
     ],
   });
   renderMapLegend($("priority-map-legend"), {
@@ -486,9 +491,10 @@ function init() {
     description: `Faixas de 24h antes do foco mais recente da área. Aro ilustrativo de ${PRIORITY_SYMBOL_RADIUS_METERS * 2} m; aproxime para ler os números. Não representa perímetro de incêndio nem ausência de fogo fora das áreas.`,
     classes: [
       { color: PRIORITY_PERIMETER.color, symbolColor: PRIORITY_PERIMETER.outline, kind: "perimeter",
-        label: "Perímetro de atenção", control: { id: "priority-legend-toggle" } },
+        label: "Perímetro de atenção", control: { id: "priority-legend-toggle", mode: "priority", category: "priority" } },
       ...Array.from({ length: 7 }, (_, index) => ({
         color: `var(--priority-day-${index + 1})`, label: `${index + 1}d`, kind: "day",
+        control: { mode: "priority", category: `day-${index + 1}` },
         fullLabel: `${index + 1}d: faixa de ${index * 24} a menos de ${(index + 1) * 24} horas antes do foco mais recente da área`,
       })),
     ],
@@ -613,7 +619,7 @@ function init() {
     setVisibleCategories(mode, categories) {
       if (mode === "fires") fires.setVisibleBands(categories);
       else if (mode === "thermal") thermal.setVisibleCategories(categories);
-      else if (mode === "priority") priority.setCategoryVisible(categories.has("priority"));
+      else if (mode === "priority") priority.setVisibleCategories(categories);
       else if (mode === "anomaly") {
         visibleAnomalyColors = new Set(categories);
         if (selectedHex) {
@@ -622,7 +628,9 @@ function init() {
         }
         if (map.hasLayer(hexLayer)) hexLayer.schedule();
       }
+      else if (mode === "air") airQuality.setVisibleCategories(categories);
     },
+    setVisibleDisplayBands(categories) { fires.setVisibleDisplayBands(categories); },
   });
   let lookup = new Map();
   const localMode = "completo";

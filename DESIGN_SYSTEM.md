@@ -230,6 +230,10 @@ do mapa sem interceptar interações; a marca não é exibida no celular.
   independentemente da opacidade. Legendas compostas usam um ícone de quadrados
   sobrepostos e exibem as sublegendas numa caixa abaixo da barra; marcadores
   preenchidos indicam itens ligados e contornos indicam itens desligados.
+  As legendas territoriais com classes discretas permitem ligar e desligar cada
+  classe diretamente no mapa, mantendo contagens e estatísticas inalteradas. A
+  exceção é a legenda contínua do kernel, que identifica a intensidade e não
+  representa categorias independentes.
   Legendas simples usam a cor correspondente. Tocar ou acionar por teclado o
   ícone da legenda abre a descrição da respectiva camada abaixo da barra; a
   descrição não altera a visibilidade ou a opacidade. As sublegendas das

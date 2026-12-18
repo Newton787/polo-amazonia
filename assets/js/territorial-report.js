@@ -3,7 +3,7 @@ import {
 } from "./geopdf.js?v=12";
 import { formatDateTime, getTimeZone } from "./time-zone.js";
 import { BAR, CONTENT, GRAY, INK, LIGHT, RED, REFERENCE, createReportLayout, plot } from "./report-layout.js?v=4";
-import { PM25_CATEGORIES } from "./cams-air-quality.js?v=35";
+import { PM25_CATEGORIES } from "./cams-air-quality.js?v=36";
 
 const MAP_HEIGHT = 332;
 const LEGEND_WIDTH = 640;

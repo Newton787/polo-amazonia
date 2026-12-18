@@ -122,7 +122,8 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
     },
   });
   let visible = false;
-  let categoryVisible = true;
+  let perimeterVisible = true;
+  const visibleDays = new Set(Array.from({ length: 7 }, (_, index) => `day-${index + 1}`));
   let request = 0;
   let data = null;
   let pointsData = null;
@@ -171,6 +172,7 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
       context.textBaseline = "middle";
       const zoomScale = 256 * 2 ** this.map.getZoom() / (2 * Math.PI * 6378137);
       for (const [lon, lat, day] of selectedPoints) {
+        if (!visibleDays.has(`day-${day}`)) continue;
         const point = this.map.latLngToContainerPoint([lat, lon]);
         const latitude = Math.max(-85.05112878, Math.min(85.05112878, lat));
         const radius = PRIORITY_SYMBOL_RADIUS_METERS * zoomScale / Math.cos(latitude * Math.PI / 180);
@@ -224,12 +226,12 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
   }
 
   function syncLayer() {
-    if (visible && categoryVisible) {
+    if (visible && perimeterVisible) {
       if (!map.hasLayer(layer)) layer.addTo(map);
     } else if (map.hasLayer(layer)) {
       map.removeLayer(layer);
     }
-    if (visible && categoryVisible && selectedPoints) {
+    if (visible && visibleDays.size && selectedPoints) {
       if (!map.hasLayer(pointsLayer)) pointsLayer.addTo(map);
       else pointsLayer.schedule();
     } else if (map.hasLayer(pointsLayer)) {
@@ -599,7 +601,15 @@ export function initPriorityAreas(map, L, territory, showTerritorialPanel) {
       syncLayer();
     },
     setCategoryVisible(value) {
-      categoryVisible = value;
+      perimeterVisible = value;
+      syncLayer();
+    },
+    setVisibleCategories(categories) {
+      perimeterVisible = categories.has("priority");
+      visibleDays.clear();
+      for (let day = 1; day <= 7; day += 1) {
+        if (categories.has(`day-${day}`)) visibleDays.add(`day-${day}`);
+      }
       syncLayer();
     },
   };

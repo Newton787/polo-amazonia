@@ -1,4 +1,4 @@
-import { renderMapLegend } from "./map-legend.js?v=1";
+import { renderMapLegend } from "./map-legend.js?v=3";
 
 const $ = (id) => document.getElementById(id);
 
@@ -9,12 +9,12 @@ export const PM25_CATEGORIES = [
   { key: "muito-ruim", label: "Muito ruim", max: 125, range: "75–<125", color: "#f87171" },
   { key: "pessimo", label: "Péssimo", max: Infinity, range: "≥125", color: "#d8b4fe" },
 ];
-const SMOKE_CATEGORIES = [
-  { max: 0, label: "0%", fullLabel: "0% dos dias", rgba: [148, 163, 184, 55] },
-  { max: 25, label: ">0–<25%", fullLabel: "Mais de 0% a menos de 25% dos dias", rgba: [253, 230, 138, 150] },
-  { max: 50, label: "25–<50%", fullLabel: "25% a menos de 50% dos dias", rgba: [251, 146, 60, 190] },
-  { max: 75, label: "50–<75%", fullLabel: "50% a menos de 75% dos dias", rgba: [220, 38, 38, 220] },
-  { max: Infinity, label: "≥75%", fullLabel: "75% a 100% dos dias", rgba: [126, 34, 206, 235] },
+export const SMOKE_CATEGORIES = [
+  { key: "smoke-0", max: 0, label: "0%", fullLabel: "0% dos dias", rgba: [148, 163, 184, 55] },
+  { key: "smoke-25", max: 25, label: ">0–<25%", fullLabel: "Mais de 0% a menos de 25% dos dias", rgba: [253, 230, 138, 150] },
+  { key: "smoke-50", max: 50, label: "25–<50%", fullLabel: "25% a menos de 50% dos dias", rgba: [251, 146, 60, 190] },
+  { key: "smoke-75", max: 75, label: "50–<75%", fullLabel: "50% a menos de 75% dos dias", rgba: [220, 38, 38, 220] },
+  { key: "smoke-100", max: Infinity, label: "≥75%", fullLabel: "75% a 100% dos dias", rgba: [126, 34, 206, 235] },
 ];
 
 function pm25Category(value) {
@@ -26,9 +26,9 @@ export function classifyPm25(value) {
   return pm25Category(value)?.label || "Indisponível";
 }
 
-function smokeColor(value) {
-  if (!Number.isFinite(value)) return [0, 0, 0, 0];
-  return SMOKE_CATEGORIES.find((category, index) => index === 0 ? value <= 0 : value < category.max).rgba;
+function smokeCategory(value) {
+  if (!Number.isFinite(value)) return null;
+  return SMOKE_CATEGORIES.find((category, index) => index === 0 ? value <= 0 : value < category.max);
 }
 
 function manausParts(date) {
@@ -73,6 +73,10 @@ export function initCamsAirQuality(map, L) {
   let overlay = null;
   let visible = false;
   let product = "pm25";
+  const visibleCategories = new Set([
+    ...PM25_CATEGORIES.map((category) => `pm25-${category.key}`),
+    ...SMOKE_CATEGORIES.map((category) => category.key),
+  ]);
   let windowDays = 3;
   let statePolygons = [];
   let stateFeatures = [];
@@ -955,8 +959,10 @@ export function initCamsAirQuality(map, L) {
           const col = position % longitudes.length;
           const value = values[position];
           const category = product === "pm25" ? pm25Category(value) : null;
-          const color = product === "smoke" ? smokeColor(value) : null;
-          if (product === "pm25" ? category : color[3] !== 0) {
+          const smoke = product === "smoke" ? smokeCategory(value) : null;
+          const color = smoke?.rgba ?? [0, 0, 0, 0];
+          const categoryId = category ? `pm25-${category.key}` : smoke?.key;
+          if (categoryId && visibleCategories.has(categoryId)) {
             const latitude = latitudes[row];
             const longitude = longitudes[col];
             if (!mask[position]) {
@@ -1006,15 +1012,30 @@ export function initCamsAirQuality(map, L) {
         classes: PM25_CATEGORIES.map((category) => ({
           label: category.label, secondary: category.range, color: category.color,
           fullLabel: `${category.label}: ${category.range.replace("<", "menos de ")} µg/m³`,
+          control: {
+            mode: "air", category: `pm25-${category.key}`,
+            pressed: visibleCategories.has(`pm25-${category.key}`),
+          },
         })),
       });
     } else {
       renderMapLegend(legend, {
         title: "CORREDOR DE FUMAÇA", subtitle: `Frequência · ${windowDays} dias · CAMS`,
         description: "Frequência de corredor modelado na janela selecionada · CAMS Global. Percentual de dias com média de matéria orgânica e carbono negro acima de 0,15 de espessura óptica; não comprova trajetória ou origem da fumaça.",
-        classes: SMOKE_CATEGORIES.map(({ rgba, label, fullLabel }) => ({
+        classes: SMOKE_CATEGORIES.map(({ key, rgba, label, fullLabel }) => ({
           color: `rgb(${rgba.slice(0, 3).join(", ")})`, label, fullLabel,
+          control: { mode: "air", category: key, pressed: visibleCategories.has(key) },
         })),
+      });
+    }
+    for (const button of legend.querySelectorAll("button[data-legend-mode='air']")) {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const category = button.dataset.legendCategory;
+        if (visibleCategories.has(category)) visibleCategories.delete(category);
+        else visibleCategories.add(category);
+        button.setAttribute("aria-pressed", String(visibleCategories.has(category)));
+        setProduct(product);
       });
     }
   }
@@ -1322,6 +1343,11 @@ export function initCamsAirQuality(map, L) {
 
   return {
     getReportData,
+    setVisibleCategories(categories) {
+      visibleCategories.clear();
+      for (const category of categories) visibleCategories.add(category);
+      setProduct(product);
+    },
     setVisible(value) {
       const next = Boolean(value);
       if (visible === next) return;

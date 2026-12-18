@@ -10,6 +10,8 @@
         <li><button type="button" data-fire-band="6h" aria-pressed="true">Menos de 6h</button></li>
         <li><button type="button" data-fire-band="12h" aria-pressed="true">6h a menos de 12h</button></li>
       </ul>
+      <button type="button" data-legend-mode="thermal" data-legend-category="active" aria-pressed="true">Ativa</button>
+      <button type="button" data-legend-mode="fires-display" data-legend-category="6" aria-pressed="true">Menos de 6h</button>
     </div>
       <div id="layer-map-legend"></div><p id="map-legend-visibility" hidden></p>
     </div>
@@ -27,7 +29,7 @@
     </section>
   </aside>
   <script type="module">
-    import { initLayersManager } from "../assets/js/layers-manager.js?v=57";
+    import { initLayersManager } from "../assets/js/layers-manager.js?v=62";
     import { latestDailyAtCenter, parseDailyDates } from "../assets/js/gibs-daily.js?v=2";
     import { createTemporalLayerControls } from "../assets/js/temporal-layer-controls.js?v=1";
     import { getTimeZone, setTimeZone } from "../assets/js/time-zone.js";
@@ -91,7 +93,8 @@
     const base = { opacity: 1, setOpacity(value) { this.opacity = value; }, addTo() { selected.add(this); } };
     const territorial = { opacity: 1, visible: true, selected: {},
       setOpacity(value) { this.opacity = value; }, setVisible(value) { this.visible = value; },
-      setVisibleCategories(mode, categories) { this.selected[mode] = new Set(categories); } };
+      setVisibleCategories(mode, categories) { this.selected[mode] = new Set(categories); },
+      setVisibleDisplayBands(categories) { this.displayBands = new Set(categories); } };
     selected.add(base);
     const calls = new Map();
     let nasaFailure = true;
@@ -177,6 +180,12 @@
       "Desligar pela legenda deve afetar apenas a faixa escolhida.");
       fireLegend("6h").click();
       manager.setTerritorialMode("thermal");
+      const thermalLegend = document.querySelector('[data-legend-mode="thermal"]');
+      thermalLegend.click();
+      assert(thermalLegend.getAttribute("aria-pressed") === "false" &&
+        !territorial.selected.thermal.has("active") && territorial.selected.thermal.has("inactive"),
+        "A própria legenda térmica deve ligar e desligar cada classe.");
+      thermalLegend.click();
       assert(card("territorial").querySelectorAll(".layer-sphere").length === 2,
         "A legenda térmica deve ter as classes ativa e inativa.");
       card("territorial").querySelector('[data-category-id="active"]').click();
@@ -189,6 +198,12 @@
       assert(!territorial.selected.anomaly.has("#e2a04b") && territorial.selected.anomaly.has("#94a3b8"),
         "O excesso destacado deve poder ser ocultado independentemente.");
       manager.setTerritorialMode("fires");
+      const displayLegend = document.querySelector('[data-legend-mode="fires-display"]');
+      displayLegend.click();
+      assert(displayLegend.getAttribute("aria-pressed") === "false" &&
+        !territorial.displayBands.has("6"),
+        "A legenda da visualização por idade deve ligar e desligar a faixa correspondente.");
+      displayLegend.click();
       assert(card("territorial").querySelector('[data-category-id="6h"]').getAttribute("aria-pressed") === "false" &&
         fireLegend("6h").getAttribute("aria-pressed") === "false" &&
         card("territorial").querySelector('[data-category-id="12h"]').getAttribute("aria-pressed") === "false",

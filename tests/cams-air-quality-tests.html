@@ -206,10 +206,28 @@
       const bands = [...get("air-map-legend-content").querySelectorAll(".polo-legend__segment")];
       assert(bands.length === 5 &&
         bands.map((band) => band.querySelector("strong").textContent).join(",") === "Bom,Moderado,Ruim,Muito ruim,Péssimo" &&
+        bands.every((band) => band.tagName === "BUTTON" && band.getAttribute("aria-pressed") === "true") &&
         bands[0].getAttribute("aria-label").includes("menos de 25") &&
         bands[4].getAttribute("aria-label").includes("≥125"), "Legenda de PM2,5 incorreta");
       assert(rectangles[0].fillColor === "#facc15" && rectangles[1].fillColor === "#4ade80",
         "Cores do mapa não correspondem à legenda");
+      rectangles.length = 0;
+      bands[0].click();
+      for (let i = 0; i < 100 && rectangles.length < 2; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const hiddenCount = rectangles.length;
+      assert(get("air-map-legend-content").querySelector("[data-legend-category='pm25-bom']")
+          .getAttribute("aria-pressed") === "false" &&
+        hiddenCount > 0 && rectangles.every((item) => item.fillColor !== "#4ade80"),
+        `A classe Bom deve poder ser desligada pela legenda (${rectangles.length}: ${rectangles.map((item) => item.fillColor).join(",")}).`);
+      rectangles.length = 0;
+      get("air-map-legend-content").querySelector("[data-legend-category='pm25-bom']").click();
+      for (let i = 0; i < 100 && rectangles.length < 3; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert(rectangles.length > hiddenCount && rectangles.some((item) => item.fillColor === "#4ade80"),
+        "A classe Bom deve poder ser religada pela legenda.");
       assert(get("air-time-daily").getAttribute("aria-pressed") === "true" &&
         get("air-time-hourly-controls").hidden && !get("air-time-daily-controls").hidden &&
         get("air-time-daily-month").value === "2026-12" &&

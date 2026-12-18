@@ -5,6 +5,7 @@ import { FIRE_AGE_BANDS } from "./fire-age.js?v=2";
 import { DISTRIBUTION_LEGEND } from "./grid.js?v=5";
 import { createWindLayer, fetchWindForecast, WIND_LEGEND } from "./wind-layer.js?v=6";
 import { dailyCenterTile, dailyTileUrl, latestDailyAtCenter, latestDailyDate } from "./gibs-daily.js?v=2";
+import { PM25_CATEGORIES, SMOKE_CATEGORIES } from "./cams-air-quality.js?v=36";
 
 const OSM_CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (openstreetmap.org/copyright)';
 const dailyProducts = [
@@ -129,10 +130,25 @@ export function initLayersManager(map, L, basemapLayers, territorialLayer) {
   let territorialMode = "fires";
   const territorialVisible = Object.fromEntries(Object.entries(territorialLegends).map(([mode, entries]) =>
     [mode, new Set(entries.map((entry) => entry.id))]));
+  for (const category of PM25_CATEGORIES) territorialVisible.air.add(`pm25-${category.key}`);
+  for (const category of SMOKE_CATEGORIES) territorialVisible.air.add(category.key);
   const fireLegendButtons = territorialMapLegends.querySelectorAll(".fire-legend [data-fire-band]");
-  const priorityLegendButton = document.getElementById("priority-legend-toggle");
-  function toggleTerritorialCategory(mode, id) {
+  const displayBandsVisible = new Set();
+  const registerLegendCategories = (mode) => {
     const selected = territorialVisible[mode];
+    for (const button of territorialMapLegends.querySelectorAll("[data-legend-mode]")) {
+      if (button.dataset.legendMode !== mode || !selected) continue;
+      if (button.getAttribute("aria-pressed") !== "false") selected.add(button.dataset.legendCategory);
+    }
+    return selected;
+  };
+  for (const mode of Object.keys(territorialVisible)) registerLegendCategories(mode);
+  for (const button of territorialMapLegends.querySelectorAll('[data-legend-mode="fires-display"]')) {
+    if (button.getAttribute("aria-pressed") !== "false") displayBandsVisible.add(button.dataset.legendCategory);
+  }
+  function toggleTerritorialCategory(mode, id) {
+    const selected = registerLegendCategories(mode);
+    if (!selected) return;
     if (selected.has(id)) selected.delete(id);
     else selected.add(id);
     const pressed = String(selected.has(id));
@@ -141,7 +157,11 @@ export function initLayersManager(map, L, basemapLayers, territorialLayer) {
         if (button.dataset.fireBand === id) button.setAttribute("aria-pressed", pressed);
       }
     }
-    if (mode === "priority" && priorityLegendButton) priorityLegendButton.setAttribute("aria-pressed", pressed);
+    for (const button of territorialMapLegends.querySelectorAll("[data-legend-mode]")) {
+      if (button.dataset.legendMode === mode && button.dataset.legendCategory === id) {
+        button.setAttribute("aria-pressed", pressed);
+      }
+    }
     if (territorialMode === mode) {
       for (const button of list.querySelectorAll(".layer-card[data-layer-id=\"territorial\"] [data-category-id]")) {
         if (button.dataset.categoryId === id) button.setAttribute("aria-pressed", pressed);
@@ -152,7 +172,26 @@ export function initLayersManager(map, L, basemapLayers, territorialLayer) {
   for (const button of fireLegendButtons) {
     button.addEventListener("click", () => toggleTerritorialCategory("fires", button.dataset.fireBand));
   }
-  if (priorityLegendButton) priorityLegendButton.addEventListener("click", () => toggleTerritorialCategory("priority", "priority"));
+  territorialMapLegends.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-legend-mode][data-legend-category]");
+    if (!button || !territorialMapLegends.contains(button)) return;
+    const mode = button.dataset.legendMode;
+    const category = button.dataset.legendCategory;
+    if (mode === "fires-display") {
+      for (const candidate of territorialMapLegends.querySelectorAll('[data-legend-mode="fires-display"]')) {
+        if (candidate.getAttribute("aria-pressed") !== "false") displayBandsVisible.add(candidate.dataset.legendCategory);
+      }
+      if (displayBandsVisible.has(category)) displayBandsVisible.delete(category);
+      else displayBandsVisible.add(category);
+      const pressed = String(displayBandsVisible.has(category));
+      for (const candidate of territorialMapLegends.querySelectorAll('[data-legend-mode="fires-display"]')) {
+        if (candidate.dataset.legendCategory === category) candidate.setAttribute("aria-pressed", pressed);
+      }
+      territorialLayer.setVisibleDisplayBands(displayBandsVisible);
+      return;
+    }
+    toggleTerritorialCategory(mode, category);
+  });
   const basemap = { id: "basemap", name: "Cartográfico escuro", color: "#20242a", visible: true, opacity: 100, lastOpacity: 100,
     description: "Mapa cartográfico escuro usado como fundo de referência. Sua visibilidade e opacidade podem ser ajustadas." };
   let dragged = null;

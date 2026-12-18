@@ -49,9 +49,11 @@ function createSegment(item) {
   const node = element(item.control ? "button" : "div", "polo-legend__segment");
   if (item.control) {
     node.type = "button";
-    node.setAttribute("aria-pressed", "true");
+    node.setAttribute("aria-pressed", String(item.control.pressed !== false));
     if (item.control.id) node.id = item.control.id;
     if (item.control.fireBand) node.dataset.fireBand = item.control.fireBand;
+    if (item.control.mode) node.dataset.legendMode = item.control.mode;
+    if (item.control.category != null) node.dataset.legendCategory = String(item.control.category);
   }
   node.title = item.fullLabel || item.label;
   node.setAttribute("aria-label", item.fullLabel || item.label);
